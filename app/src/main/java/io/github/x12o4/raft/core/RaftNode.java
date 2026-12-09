@@ -2,6 +2,8 @@ package io.github.x12o4.raft.core;
 
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
+import io.github.x12o4.raft.rpc.AppendEntriesRequest;
+import io.github.x12o4.raft.rpc.AppendEntriesResponse;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -162,5 +164,14 @@ public class RaftNode {
         if(elapsedCount >= target) {
             startElection();
         }
+    }
+
+    public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request) {
+        if(request.term() < currentTerm) {
+            return new AppendEntriesResponse(currentTerm, false);
+        } 
+        becomeFollower(request.term());
+        newTargetandResetCounter();
+        return new AppendEntriesResponse(currentTerm, true);
     }
 }

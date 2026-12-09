@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import io.github.x12o4.raft.transport.FakeTransport;
+import io.github.x12o4.raft.rpc.AppendEntriesRequest;
+import io.github.x12o4.raft.rpc.AppendEntriesResponse;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.List;
 
 
 class RaftNodeTest {
@@ -354,5 +357,68 @@ class RaftNodeTest {
         }
     }
 
+    @Test 
+    void handleAppendEntriesLowerTermEntry() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        AppendEntriesResponse response = node.handleAppendEntries(new AppendEntriesRequest(node.getCurrentTerm() - 1, "def", 0, 0, List.of(), 0));
+        assertEquals(node.getCurrentTerm(), response.term());
+        assertFalse(response.success());
+        assertEquals(Role.LEADER, node.getCurrentRole());
+    }
 
+    @Test 
+    void handleAppendEntriesSameTermEntry() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        AppendEntriesResponse response = node.handleAppendEntries(new AppendEntriesRequest(node.getCurrentTerm(), "def", 0, 0, List.of(), 0));
+        assertEquals(node.getCurrentTerm(), response.term());
+        assertTrue(response.success());
+        assertEquals(Role.FOLLOWER, node.getCurrentRole());
+        assertEquals("abc", node.getVotedFor());
+        assertEquals(1, node.getCurrentTerm());
+    }
+    @Test 
+    void handleAppendEntriesHigherTermEntry() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        AppendEntriesResponse response = node.handleAppendEntries(new AppendEntriesRequest(node.getCurrentTerm() + 1, "def", 0, 0, List.of(), 0));
+        assertEquals(node.getCurrentTerm(), response.term());
+        assertTrue(response.success());
+        assertEquals(Role.FOLLOWER, node.getCurrentRole());
+        assertEquals(2, node.getCurrentTerm());
+        assertNull(node.getVotedFor());
+    }
+
+    @Test 
+    void heartbeatResetsTimer() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+
+        tick(node, 4);
+        node.handleAppendEntries(new AppendEntriesRequest(1, "def", 0, 0, List.of(), 0));
+
+        tick(node, 4); // 4 ticks since the heartbeat, so no election yet
+        assertEquals(Role.FOLLOWER, node.getCurrentRole());
+        assertTrue(transport.sentRequests.isEmpty());
+
+        tick(node, 1); // 5th tick since the heartbeat
+        assertEquals(Role.CANDIDATE, node.getCurrentRole());
+        assertEquals(2, node.getCurrentTerm());
+    }
+
+    @Test 
+    void rejectedHeartbeatDoesNotResetTimer() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.becomeFollower(1);
+        tick(node, 4);
+        node.handleAppendEntries(new AppendEntriesRequest(0, "def", 0, 0, List.of(), 0));
+
+        tick(node, 1); // 5th tick since the rejected heartbeat
+        assertEquals(Role.CANDIDATE, node.getCurrentRole());
+        assertEquals(2, node.getCurrentTerm());
+    }
 }
