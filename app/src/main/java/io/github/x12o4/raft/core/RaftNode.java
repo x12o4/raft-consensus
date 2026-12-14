@@ -197,4 +197,10 @@ public class RaftNode {
             startElection();
         }
     }
+
+    public void handleAppendEntriesResponse(AppendEntriesResponse response, String followerId) {
+        if(response.term() > currentTerm) {
+            becomeFollower(response.term());
+        }
+    }
 }

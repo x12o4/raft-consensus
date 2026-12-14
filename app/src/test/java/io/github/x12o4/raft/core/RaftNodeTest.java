@@ -493,4 +493,38 @@ class RaftNodeTest {
         assertEquals(Role.CANDIDATE, node.getCurrentRole());
         assertTrue(transport.sentAppendEntries.isEmpty());
     }
+
+    @Test
+    void handleAppendEntriesResponseHigherTerm() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() + 1, false);
+        node.handleAppendEntriesResponse(response, "def");
+        assertEquals(Role.FOLLOWER, node.getCurrentRole());
+        assertEquals(node.getCurrentTerm(), response.term());
+        assertNull(node.getVotedFor());
+    }
+
+    @Test
+    void sameTermAppendEntriesResponseDoesNotChangeRole() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm(), true);
+        node.handleAppendEntriesResponse(response, "def");
+        assertEquals(Role.LEADER, node.getCurrentRole());
+        assertEquals(node.getCurrentTerm(), response.term());
+    }
+
+    @Test
+    void lowerTermAppendEntriesResponseDoesNotChangeRole() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeCandidate();
+        node.becomeLeader();
+        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() - 1, true);
+        node.handleAppendEntriesResponse(response, "def");
+        assertEquals(Role.LEADER, node.getCurrentRole());
+    }
 }
