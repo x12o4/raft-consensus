@@ -421,4 +421,76 @@ class RaftNodeTest {
         assertEquals(Role.CANDIDATE, node.getCurrentRole());
         assertEquals(2, node.getCurrentTerm());
     }
+
+    @Test
+    void newLeaderSendsImmediateHeartbeatToEveryPeer() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+
+        node.becomeCandidate();
+        node.becomeLeader();
+
+        assertEquals(2, transport.sentAppendEntries.size());
+        Set<String> recipients = new HashSet<>();
+        for (FakeTransport.SentAppendEntries sent : transport.sentAppendEntries) {
+            recipients.add(sent.peerId());
+            assertEquals(new AppendEntriesRequest(1, "abc", 0, 0, List.of(), 0), sent.request());
+        }
+        assertEquals(Set.of("def", "ghi"), recipients);
+    }
+
+    @Test
+    void leaderSendsHeartbeatEveryInterval() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.becomeCandidate();
+        node.becomeLeader(); // 2 messages sent immediately
+
+        tick(node, RaftNode.HEARTBEAT_INTERVAL - 1);
+        assertEquals(2, transport.sentAppendEntries.size());
+
+        tick(node, 1);
+        assertEquals(4, transport.sentAppendEntries.size());
+
+        tick(node, RaftNode.HEARTBEAT_INTERVAL - 1);
+        assertEquals(4, transport.sentAppendEntries.size());
+
+        tick(node, 1);
+        assertEquals(6, transport.sentAppendEntries.size());
+    }
+
+    @Test
+    void leaderNeverSendsVoteRequests() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.becomeCandidate();
+        node.becomeLeader();
+
+        tick(node, 200);
+
+        assertEquals(Role.LEADER, node.getCurrentRole());
+        assertTrue(transport.sentRequests.isEmpty());
+    }
+
+    @Test
+    void followerNeverSendsHeartbeats() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 1000);
+
+        tick(node, 200);
+
+        assertEquals(Role.FOLLOWER, node.getCurrentRole());
+        assertTrue(transport.sentAppendEntries.isEmpty());
+    }
+
+    @Test
+    void candidateNeverSendsHeartbeats() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+
+        tick(node, 40); // keeps timing out and re-electing, never wins
+
+        assertEquals(Role.CANDIDATE, node.getCurrentRole());
+        assertTrue(transport.sentAppendEntries.isEmpty());
+    }
 }
