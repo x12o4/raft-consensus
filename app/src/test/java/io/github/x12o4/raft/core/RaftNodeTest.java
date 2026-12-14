@@ -11,6 +11,7 @@ import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import io.github.x12o4.raft.transport.FakeTransport;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
+import io.github.x12o4.raft.transport.InMemoryNetwork;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -526,5 +527,76 @@ class RaftNodeTest {
         AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() - 1, true);
         node.handleAppendEntriesResponse(response, "def");
         assertEquals(Role.LEADER, node.getCurrentRole());
+    }
+
+    @Test
+void threeNodesElectOneLeaderAndKeepIt() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"), () -> 100);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"), () -> 200);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 100; i++) {
+            network.step();
+        }
+
+        List<RaftNode> leaders = network.leaders();
+        assertEquals(1, leaders.size());
+        assertEquals("abc", leaders.get(0).getNodeId());
+        assertEquals(Role.FOLLOWER, node2.getCurrentRole());
+        assertEquals(Role.FOLLOWER, node3.getCurrentRole());
+        assertEquals(1, node2.getCurrentTerm());
+        assertEquals("abc", node2.getVotedFor());
+
+        for (int i = 0; i < 300; i++) {
+            network.step();
+        }
+
+        assertEquals(1, network.leaders().size());
+        assertEquals("abc", network.leaders().get(0).getNodeId());
+        assertEquals(1, node1.getCurrentTerm());
+    }
+
+    @Test
+    void failoverCluster() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"), () -> 100);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"), () -> 200);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 100; i++) {
+            network.step();
+        }
+
+        assertEquals(1, network.leaders().size());
+        assertEquals("abc", network.leaders().get(0).getNodeId());
+
+        network.disconnect("abc");
+
+        for (int i = 0; i < 200; i++) {
+            network.step();
+        }
+
+        assertEquals(2, network.leaders().size());
+        assertEquals(Role.LEADER, node1.getCurrentRole());
+        assertEquals(Role.LEADER, node2.getCurrentRole());
+        assertEquals(Role.FOLLOWER, node3.getCurrentRole());
+        assertEquals("def", node3.getVotedFor());
+
+        network.reconnect("abc");
+
+        for (int i = 0; i < 100; i++) {
+            network.step();
+        }
+
+        assertEquals(Role.FOLLOWER, node1.getCurrentRole());
+        assertEquals(1, network.leaders().size());
+        assertEquals("def", network.leaders().get(0).getNodeId());
     }
 }
