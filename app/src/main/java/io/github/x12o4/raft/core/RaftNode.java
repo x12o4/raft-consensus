@@ -5,9 +5,11 @@ import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
+import io.github.x12o4.raft.transport.NoOpTransport;
 import io.github.x12o4.raft.transport.Transport;
 import java.util.function.IntSupplier;
 
@@ -25,6 +27,8 @@ public class RaftNode {
     private int elapsedCount;
     public static final int MIN_ELECTION_TIMEOUT = 150; 
     public static final int MAX_ELECTION_TIMEOUT = 300; 
+    public static final int HEARTBEAT_INTERVAL = 50;
+    private int ticksSinceLastHeartbeat;
     
 
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout) {
@@ -44,7 +48,7 @@ public class RaftNode {
     }
 
     public RaftNode(String nodeId, Set<String> peerIds) {
-        this(nodeId, peerIds, (peerId, request) -> {});
+        this(nodeId, peerIds, new NoOpTransport());
     }
 
     public RaftNode(String nodeId) {
@@ -70,6 +74,8 @@ public class RaftNode {
     public boolean becomeLeader() {
         if (currentRole == Role.CANDIDATE) {
             currentRole = Role.LEADER;
+            ticksSinceLastHeartbeat = 0;
+            sendHeartbeats();
             return true;
         }
         return false;
@@ -150,19 +156,13 @@ public class RaftNode {
     }
 
     private void startElection() {
-        becomeCandidate();
-        newTargetandResetCounter();
-        for (String peerId : peerIds) {
-            RequestVoteRequest request = new RequestVoteRequest(currentTerm, nodeId, 0, 0);
-            transport.sendRequestVote(peerId, request);
+        if (!becomeCandidate()) {
+            return;
         }
-    }
-
-    public void tick() {
-        if(currentRole == Role.LEADER) return;
-        elapsedCount++;
-        if(elapsedCount >= target) {
-            startElection();
+        newTargetandResetCounter();
+        RequestVoteRequest request = new RequestVoteRequest(currentTerm, nodeId, 0, 0);
+        for (String peerId : peerIds) {
+            transport.sendRequestVote(peerId, request);
         }
     }
 
@@ -173,5 +173,28 @@ public class RaftNode {
         becomeFollower(request.term());
         newTargetandResetCounter();
         return new AppendEntriesResponse(currentTerm, true);
+    }
+
+    private void sendHeartbeats() {
+        AppendEntriesRequest heartbeat =
+                new AppendEntriesRequest(currentTerm, nodeId, 0, 0, List.of(), 0);
+        for (String peerId : peerIds) {
+            transport.sendAppendEntries(peerId, heartbeat);
+        }
+    }
+
+    public void tick() {
+        if (currentRole == Role.LEADER) {
+            ticksSinceLastHeartbeat++;
+            if (ticksSinceLastHeartbeat >= HEARTBEAT_INTERVAL) {
+                sendHeartbeats();
+                ticksSinceLastHeartbeat = 0;
+            }
+            return;
+        }
+        elapsedCount++;
+        if (elapsedCount >= target) {
+            startElection();
+        }
     }
 }
