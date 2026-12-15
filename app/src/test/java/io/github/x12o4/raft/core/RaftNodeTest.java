@@ -613,4 +613,138 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(2, node.termAt(3));
         assertEquals(0, node.termAt(0));
     }
+
+    private static AppendEntriesRequest appendRequest(int term, int prevLogIndex, int prevLogTerm,
+                                                  List<LogEntry> entries, int leaderCommit) {
+    return new AppendEntriesRequest(term, "leader", prevLogIndex, prevLogTerm, entries, leaderCommit);
+}
+
+        @Test
+        void appendsFirstEntriesToEmptyLog() {
+            RaftNode node = new RaftNode("abc");
+            AppendEntriesResponse response = node.handleAppendEntries(
+                    appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 0));
+
+            assertTrue(response.success());
+            assertEquals(2, node.lastLogIndex());
+            assertEquals(1, node.lastLogTerm());
+        }
+
+        @Test
+        void appendsAfterExistingEntries() {
+            RaftNode node = new RaftNode("abc");
+            node.appendEntry(new LogEntry(1, "a"));
+            node.appendEntry(new LogEntry(1, "b"));
+
+            AppendEntriesResponse response = node.handleAppendEntries(
+                    appendRequest(1, 2, 1, List.of(new LogEntry(1, "c")), 0));
+
+            assertTrue(response.success());
+            assertEquals(3, node.lastLogIndex());
+        }
+
+        @Test
+        void rejectsWhenPrevLogIndexIsBeyondTheEnd() {
+            RaftNode node = new RaftNode("abc");
+            node.appendEntry(new LogEntry(1, "a"));
+
+            AppendEntriesResponse response = node.handleAppendEntries(
+                    appendRequest(1, 3, 1, List.of(new LogEntry(1, "x")), 0));
+
+            assertFalse(response.success());
+            assertEquals(1, node.lastLogIndex());
+        }
+
+        @Test
+        void rejectsWhenPrevLogTermDiffers() {
+            RaftNode node = new RaftNode("abc");
+            node.appendEntry(new LogEntry(1, "a"));
+            node.appendEntry(new LogEntry(1, "b"));
+
+            AppendEntriesResponse response = node.handleAppendEntries(
+                    appendRequest(2, 2, 2, List.of(new LogEntry(2, "x")), 0));
+
+            assertFalse(response.success());
+            assertEquals(2, node.lastLogIndex());
+            assertEquals(1, node.termAt(2));
+        }
+
+        @Test
+        void conflictingEntryIsReplacedTogetherWithEverythingAfterIt() {
+            RaftNode node = new RaftNode("abc");
+            node.appendEntry(new LogEntry(1, "a"));
+            node.appendEntry(new LogEntry(1, "b"));
+            node.appendEntry(new LogEntry(1, "c")); // stale tail
+
+            AppendEntriesResponse response = node.handleAppendEntries(
+                    appendRequest(2, 1, 1, List.of(new LogEntry(2, "x")), 0));
+
+            assertTrue(response.success());
+            assertEquals(2, node.lastLogIndex());
+            assertEquals(1, node.termAt(1));
+            assertEquals(2, node.termAt(2));
+        }
+
+        @Test
+        void duplicateRequestLeavesLogUnchanged() {
+            RaftNode node = new RaftNode("abc");
+            AppendEntriesRequest request = appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 0);
+
+            assertTrue(node.handleAppendEntries(request).success());
+            assertTrue(node.handleAppendEntries(request).success());
+
+            assertEquals(2, node.lastLogIndex());
+        }
+
+        @Test
+        void oldShorterRequestDoesNotTruncateNewerEntries() {
+            RaftNode node = new RaftNode("abc");
+            node.appendEntry(new LogEntry(1, "a"));
+            node.appendEntry(new LogEntry(1, "b"));
+            node.appendEntry(new LogEntry(1, "c"));
+
+            AppendEntriesResponse response = node.handleAppendEntries(
+                    appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 0));
+
+            assertTrue(response.success());
+            assertEquals(3, node.lastLogIndex());
+        }
+
+        @Test
+        void commitIndexFollowsLeaderCommit() {
+            RaftNode node = new RaftNode("abc");
+            node.handleAppendEntries(appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 2));
+
+            assertEquals(2, node.getCommitIndex());
+        }
+
+        @Test
+        void commitIndexIsCappedAtLastNewEntry() {
+            RaftNode node = new RaftNode("abc");
+            node.handleAppendEntries(appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 5));
+
+            assertEquals(2, node.getCommitIndex());
+        }
+
+        @Test
+        void commitIndexNeverGoesBackwards() {
+            RaftNode node = new RaftNode("abc");
+            node.handleAppendEntries(appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 2));
+            node.handleAppendEntries(appendRequest(1, 2, 1, List.of(), 1));
+
+            assertEquals(2, node.getCommitIndex());
+        }
+
+        @Test
+        void rejectedRequestFromValidLeaderStillResetsElectionTimer() {
+            RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), new FakeTransport(), () -> 5);
+
+            tick(node, 4);
+            assertFalse(node.handleAppendEntries(appendRequest(1, 3, 1, List.of(), 0)).success());
+
+            tick(node, 4);
+            assertEquals(Role.FOLLOWER, node.getCurrentRole());
+            tick(node, 1);
+            assertEquals(Role.CANDIDATE, node.getCurrentRole());
+        }
 }

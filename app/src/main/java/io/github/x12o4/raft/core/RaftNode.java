@@ -178,6 +178,28 @@ public class RaftNode {
         } 
         becomeFollower(request.term());
         newTargetandResetCounter();
+        if(request.prevLogIndex() > lastLogIndex() || termAt(request.prevLogIndex()) != request.prevLogTerm()) {
+            return new AppendEntriesResponse(currentTerm, false);
+        } 
+        int index = request.prevLogIndex();
+        for (LogEntry entry : request.entries()) {
+            index++;
+            if (index <= lastLogIndex()) {
+                if (termAt(index) != entry.term()) {
+                    log.subList(index - 1, log.size()).clear();  // conflict, drop this entry and all after it
+                    log.add(entry);
+                }
+            } else {
+                log.add(entry); 
+            }
+        }
+
+        if(request.leaderCommit() > commitIndex) {
+            int lastNewIndex = request.prevLogIndex() + request.entries().size();
+            commitIndex = Math.min(request.leaderCommit(), lastNewIndex);
+        }
+        
+        
         return new AppendEntriesResponse(currentTerm, true);
     }
 
@@ -225,5 +247,9 @@ public class RaftNode {
 
     void appendEntry(LogEntry entry) {
         log.add(entry);
+    }
+
+    public int getCommitIndex() {
+        return commitIndex;
     }
 }
