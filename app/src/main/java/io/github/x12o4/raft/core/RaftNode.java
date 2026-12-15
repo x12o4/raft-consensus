@@ -153,7 +153,12 @@ public class RaftNode {
         
     }
     private boolean isCandidateLogUpToDate(RequestVoteRequest request) {
-        return true;
+        if(request.lastLogTerm() > lastLogTerm()) {
+            return true;
+        } else if (request.lastLogTerm() < lastLogTerm()) {
+            return false;
+        }   
+        return request.lastLogIndex() >= lastLogIndex();
     }
 
     private void newTargetandResetCounter() {
@@ -166,7 +171,7 @@ public class RaftNode {
             return;
         }
         newTargetandResetCounter();
-        RequestVoteRequest request = new RequestVoteRequest(currentTerm, nodeId, 0, 0);
+        RequestVoteRequest request = new RequestVoteRequest(currentTerm, nodeId, lastLogIndex(), lastLogTerm());
         for (String peerId : peerIds) {
             transport.sendRequestVote(peerId, request);
         }
@@ -237,7 +242,7 @@ public class RaftNode {
     }
 
     int lastLogTerm() {
-        return log.get(log.size() - 1).term();
+        return termAt(lastLogIndex());
     }
 
     int termAt(int index) {

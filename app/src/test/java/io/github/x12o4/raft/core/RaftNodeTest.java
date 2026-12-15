@@ -747,4 +747,78 @@ void threeNodesElectOneLeaderAndKeepIt() {
             tick(node, 1);
             assertEquals(Role.CANDIDATE, node.getCurrentRole());
         }
+
+        private RaftNode voterWithLog(int... terms) {
+    RaftNode node = new RaftNode("abc");
+    for (int term : terms) {
+        node.appendEntry(new LogEntry(term, "cmd"));
+    }
+    return node;
+}
+
+    private boolean voteFor(RaftNode voter, int lastLogIndex, int lastLogTerm) {
+        return voter.handleRequestVote(
+                new RequestVoteRequest(1, "def", lastLogIndex, lastLogTerm)).voteGranted();
+    }
+
+    @Test
+    void higherLastLogTermWinsEvenWithShorterLog() {
+        RaftNode voter = voterWithLog(1, 1, 1);
+        assertTrue(voteFor(voter, 1, 2));
+    }
+
+    @Test
+    void lowerLastLogTermLosesEvenWithLongerLog() {
+        RaftNode voter = voterWithLog(2, 2, 2);
+        assertFalse(voteFor(voter, 5, 1));
+    }
+
+    @Test
+    void equalLastLogTermWithSameIndexIsGranted() {
+        RaftNode voter = voterWithLog(2, 2, 2);
+        assertTrue(voteFor(voter, 3, 2));
+    }
+
+    @Test
+    void equalLastLogTermWithLongerIndexIsGranted() {
+        RaftNode voter = voterWithLog(2, 2, 2);
+        assertTrue(voteFor(voter, 4, 2));
+    }
+
+    @Test
+    void equalLastLogTermWithShorterIndexIsRefused() {
+        RaftNode voter = voterWithLog(2, 2, 2);
+        assertFalse(voteFor(voter, 2, 2));
+    }
+
+    @Test
+    void emptyVoterGrantsToEmptyCandidate() {
+        RaftNode voter = voterWithLog();
+        assertTrue(voteFor(voter, 0, 0));
+    }
+
+    @Test
+    void emptyCandidateIsRefusedByVoterWithEntries() {
+        RaftNode voter = voterWithLog(1, 1);
+        assertFalse(voteFor(voter, 0, 0));
+    }
+
+    @Test
+    void startElectionSendsRealLogInfo() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.appendEntry(new LogEntry(1, "a"));
+        node.appendEntry(new LogEntry(1, "b"));
+
+        for (int i = 0; i < 5; i++) {
+            node.tick();
+        }
+
+        assertEquals(2, transport.sentRequests.size());
+        for (FakeTransport.SentRequest sent : transport.sentRequests) {
+            assertEquals(1, sent.request().term());
+            assertEquals(2, sent.request().lastLogIndex());
+            assertEquals(1, sent.request().lastLogTerm());
+        }
+    }
 }
