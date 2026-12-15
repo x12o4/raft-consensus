@@ -599,4 +599,18 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(1, network.leaders().size());
         assertEquals("def", network.leaders().get(0).getNodeId());
     }
+
+    
+    @Test
+    void threeEntryLog() {
+        RaftNode node = new RaftNode("abc");
+        node.appendEntry(new LogEntry(1, "a"));
+        node.appendEntry(new LogEntry(1, "b"));
+        node.appendEntry(new LogEntry(2, "c"));
+        assertEquals(3, node.lastLogIndex());;
+        assertEquals(2, node.lastLogTerm());
+        assertEquals(1, node.termAt(1));
+        assertEquals(2, node.termAt(3));
+        assertEquals(0, node.termAt(0));
+    }
 }

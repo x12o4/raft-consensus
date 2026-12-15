@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.ArrayList;
 
 import io.github.x12o4.raft.transport.NoOpTransport;
 import io.github.x12o4.raft.transport.Transport;
@@ -29,6 +30,11 @@ public class RaftNode {
     public static final int MAX_ELECTION_TIMEOUT = 300; 
     public static final int HEARTBEAT_INTERVAL = 50;
     private int ticksSinceLastHeartbeat;
+    private List<LogEntry> log = new ArrayList<>();
+    private int commitIndex = 0;
+    private int lastApplied = 0;
+
+    
     
 
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout) {
@@ -202,5 +208,22 @@ public class RaftNode {
         if(response.term() > currentTerm) {
             becomeFollower(response.term());
         }
+    }
+
+    int lastLogIndex() {
+        return log.size();
+    }
+
+    int lastLogTerm() {
+        return log.get(log.size() - 1).term();
+    }
+
+    int termAt(int index) {
+        if(index == 0) return 0; 
+        return log.get(index - 1).term();
+    }
+
+    void appendEntry(LogEntry entry) {
+        log.add(entry);
     }
 }
