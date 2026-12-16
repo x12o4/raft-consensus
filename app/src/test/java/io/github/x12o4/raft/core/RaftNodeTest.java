@@ -908,4 +908,49 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(2, index2);
         assertEquals(node.getCurrentTerm(), node.termAt(2));
     }
+
+    @Test
+    void emptyLogLeaderSendsAPlainHeartbeat() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.becomeCandidate();
+        node.becomeLeader();
+
+        assertEquals(2, transport.sentAppendEntries.size());
+        for (FakeTransport.SentAppendEntries sent : transport.sentAppendEntries) {
+            assertEquals(new AppendEntriesRequest(1, "abc", 0, 0, List.of(), 0), sent.request());
+        }   
+    }
+
+    @Test
+    void proposedEntryGoesOutOnNextRound() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.becomeCandidate();
+        node.becomeLeader();
+        node.propose("cmd");
+
+        tick(node, RaftNode.HEARTBEAT_INTERVAL);
+
+        assertEquals(4, transport.sentAppendEntries.size());
+        for (FakeTransport.SentAppendEntries sent : transport.sentAppendEntries.subList(2, 4)) {
+            assertEquals(new AppendEntriesRequest(1, "abc", 0, 0, List.of(new LogEntry(1, "cmd")), 0), sent.request());
+        }
+    }
+
+    @Test
+    void leaderWithExistingLogSendsEmptyHeartbeat() {
+        FakeTransport transport = new FakeTransport();
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
+        node.appendEntry(new LogEntry(1, "a"));
+        node.appendEntry(new LogEntry(1, "b"));
+        node.becomeCandidate();
+        node.becomeLeader();
+
+        assertEquals(2, transport.sentAppendEntries.size());
+        for (FakeTransport.SentAppendEntries sent : transport.sentAppendEntries) {
+            assertEquals(new AppendEntriesRequest(1, "abc", 2, 1, List.of(), 0), sent.request());
+        }
+    }
 }
+

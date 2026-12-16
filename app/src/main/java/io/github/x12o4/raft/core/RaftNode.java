@@ -30,7 +30,7 @@ public class RaftNode {
     private int elapsedCount;
     public static final int MIN_ELECTION_TIMEOUT = 150; 
     public static final int MAX_ELECTION_TIMEOUT = 300; 
-    public static final int HEARTBEAT_INTERVAL = 50;
+    static final int HEARTBEAT_INTERVAL = 50;
     private int ticksSinceLastHeartbeat;
     private List<LogEntry> log = new ArrayList<>();
     private int commitIndex = 0;
@@ -217,12 +217,15 @@ public class RaftNode {
     }
 
     private void sendHeartbeats() {
-        AppendEntriesRequest heartbeat =
-                new AppendEntriesRequest(currentTerm, nodeId, 0, 0, List.of(), 0);
-        for (String peerId : peerIds) {
-            transport.sendAppendEntries(peerId, heartbeat);
-        }
+    for (String peerId : peerIds) {
+        int next = nextIndex.get(peerId);
+        int prevLogIndex = next - 1;
+        int prevLogTerm = termAt(prevLogIndex);
+        List<LogEntry> entries = new ArrayList<>(log.subList(next - 1, log.size()));
+        transport.sendAppendEntries(peerId, new AppendEntriesRequest(
+                currentTerm, nodeId, prevLogIndex, prevLogTerm, entries, commitIndex));
     }
+}
 
     public void tick() {
         if (currentRole == Role.LEADER) {
