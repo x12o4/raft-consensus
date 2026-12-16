@@ -871,4 +871,41 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(0, node.getMatchIndex("def"));
         assertEquals(0, node.getMatchIndex("ghi"));
     }
+
+    @Test
+    void followerProposalReturnsNegativeOne() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        assertEquals(-1, node.propose("cmd"));
+        assertEquals(0, node.lastLogIndex());
+    }
+
+    @Test 
+    void candidateProposalReturnsNegativeOne() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        assertEquals(-1, node.propose("cmd"));
+        assertEquals(0, node.lastLogIndex());
+    }
+
+    @Test
+    void leaderProposalAppendsEntry() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        int index = node.propose("cmd");
+        assertEquals(1, index);
+        assertEquals(node.getCurrentTerm(), node.termAt(1));
+    }
+
+    @Test
+    void secondProposalReturnsTwo() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        node.propose("cmd1");
+        assertEquals(node.getCurrentTerm(), node.termAt(1));
+        int index2 = node.propose("cmd2");
+        assertEquals(2, index2);
+        assertEquals(node.getCurrentTerm(), node.termAt(2));
+    }
 }

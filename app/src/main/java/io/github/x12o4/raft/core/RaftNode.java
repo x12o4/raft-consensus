@@ -268,4 +268,13 @@ public class RaftNode {
 
     int getNextIndex(String peerId) { return nextIndex.get(peerId); }
     int getMatchIndex(String peerId) { return matchIndex.get(peerId); }
+
+    public int propose(String command) {
+        if (currentRole != Role.LEADER) {
+            return -1; // Only the leader can propose entries
+        }
+        LogEntry entry = new LogEntry(currentTerm, command);
+        log.add(entry);
+        return lastLogIndex();
+    }
 }
