@@ -821,4 +821,54 @@ void threeNodesElectOneLeaderAndKeepIt() {
             assertEquals(1, sent.request().lastLogTerm());
         }
     }
+
+    @Test
+    void newLeaderWithEmptyLogStartsNextIndexAtOne() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        
+        assertEquals(1, node.getNextIndex("def"));
+        assertEquals(1, node.getNextIndex("ghi"));
+        
+        assertEquals(0, node.getMatchIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+    }
+
+    @Test
+    void newLeaderWithEntriesStartsNextIndexAfterLastEntry() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.appendEntry(new LogEntry(1, "a"));
+        node.appendEntry(new LogEntry(1, "b"));
+        node.appendEntry(new LogEntry(1, "c"));
+        node.becomeCandidate();
+        node.becomeLeader();
+
+        assertEquals(4, node.getNextIndex("def"));
+        assertEquals(4, node.getNextIndex("ghi"));
+
+        assertEquals(0, node.getMatchIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+        
+    }
+
+    @Test
+    void reElectionResetsLeaderState() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        
+        node.becomeFollower(5);
+        node.appendEntry(new LogEntry(5, "a"));
+        node.appendEntry(new LogEntry(5, "b"));
+        node.becomeCandidate();
+        node.becomeLeader();
+
+        
+        assertEquals(3, node.getNextIndex("def"));
+        assertEquals(3, node.getNextIndex("ghi"));
+        
+        assertEquals(0, node.getMatchIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+    }
 }

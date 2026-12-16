@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.HashMap;
 
 import io.github.x12o4.raft.transport.NoOpTransport;
 import io.github.x12o4.raft.transport.Transport;
@@ -33,6 +35,8 @@ public class RaftNode {
     private List<LogEntry> log = new ArrayList<>();
     private int commitIndex = 0;
     private int lastApplied = 0;
+    private final Map<String, Integer> nextIndex = new HashMap<>();
+    private final Map<String, Integer> matchIndex = new HashMap<>();
 
     
     
@@ -81,6 +85,10 @@ public class RaftNode {
         if (currentRole == Role.CANDIDATE) {
             currentRole = Role.LEADER;
             ticksSinceLastHeartbeat = 0;
+            for (String peerId : peerIds) {
+                nextIndex.put(peerId, lastLogIndex() + 1);
+                matchIndex.put(peerId, 0);
+            }
             sendHeartbeats();
             return true;
         }
@@ -257,4 +265,7 @@ public class RaftNode {
     public int getCommitIndex() {
         return commitIndex;
     }
+
+    int getNextIndex(String peerId) { return nextIndex.get(peerId); }
+    int getMatchIndex(String peerId) { return matchIndex.get(peerId); }
 }
