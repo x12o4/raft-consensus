@@ -187,12 +187,12 @@ public class RaftNode {
 
     public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request) {
         if(request.term() < currentTerm) {
-            return new AppendEntriesResponse(currentTerm, false);
+            return new AppendEntriesResponse(currentTerm, false, 0);
         } 
         becomeFollower(request.term());
         newTargetandResetCounter();
         if(request.prevLogIndex() > lastLogIndex() || termAt(request.prevLogIndex()) != request.prevLogTerm()) {
-            return new AppendEntriesResponse(currentTerm, false);
+            return new AppendEntriesResponse(currentTerm, false, 0);
         } 
         int index = request.prevLogIndex();
         for (LogEntry entry : request.entries()) {
@@ -213,7 +213,7 @@ public class RaftNode {
         }
         
         
-        return new AppendEntriesResponse(currentTerm, true);
+        return new AppendEntriesResponse(currentTerm, true, request.prevLogIndex() + request.entries().size());
     }
 
     private void sendHeartbeats() {
@@ -246,6 +246,21 @@ public class RaftNode {
         if(response.term() > currentTerm) {
             becomeFollower(response.term());
         }
+        if(currentRole != Role.LEADER) {
+            return;
+        }
+        if(response.term() < currentTerm) {
+            return;
+        }
+        if (!nextIndex.containsKey(followerId)) return;
+        if(response.success()) {
+            matchIndex.put(followerId,
+                    Math.max(matchIndex.getOrDefault(followerId, 0), response.matchIndex()));
+            nextIndex.put(followerId, matchIndex.get(followerId) + 1);
+        }
+       else {
+            nextIndex.put(followerId, Math.max(1, nextIndex.get(followerId) - 1));
+       }
     }
 
     int lastLogIndex() {

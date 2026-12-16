@@ -500,7 +500,7 @@ class RaftNodeTest {
         RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
         node.becomeCandidate();
         node.becomeLeader();
-        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() + 1, false);
+        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() + 1, false, 0);
         node.handleAppendEntriesResponse(response, "def");
         assertEquals(Role.FOLLOWER, node.getCurrentRole());
         assertEquals(node.getCurrentTerm(), response.term());
@@ -512,7 +512,7 @@ class RaftNodeTest {
         RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
         node.becomeCandidate();
         node.becomeLeader();
-        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm(), true);
+        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm(), true, 0);
         node.handleAppendEntriesResponse(response, "def");
         assertEquals(Role.LEADER, node.getCurrentRole());
         assertEquals(node.getCurrentTerm(), response.term());
@@ -524,7 +524,7 @@ class RaftNodeTest {
         node.becomeCandidate();
         node.becomeCandidate();
         node.becomeLeader();
-        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() - 1, true);
+        AppendEntriesResponse response = new AppendEntriesResponse(node.getCurrentTerm() - 1, true, 0);
         node.handleAppendEntriesResponse(response, "def");
         assertEquals(Role.LEADER, node.getCurrentRole());
     }
@@ -951,6 +951,110 @@ void threeNodesElectOneLeaderAndKeepIt() {
         for (FakeTransport.SentAppendEntries sent : transport.sentAppendEntries) {
             assertEquals(new AppendEntriesRequest(1, "abc", 2, 1, List.of(), 0), sent.request());
         }
+    }
+
+    @Test
+    void successfulAppendReturnsMatchIndex() {
+        RaftNode node = new RaftNode("abc");
+        node.appendEntry(new LogEntry(1, "a"));
+
+        AppendEntriesResponse response = node.handleAppendEntries(
+                appendRequest(1, 1, 1, List.of(new LogEntry(1, "b"), new LogEntry(1, "c")), 0));
+
+        assertTrue(response.success());
+        assertEquals(3, response.matchIndex());
+    }
+
+    @Test
+    void successfulAppendResponseUpdatesOnlyRespondingPeer() {
+        RaftNode node = leaderWithThreeEntries();
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
+
+        assertEquals(3, node.getMatchIndex("def"));
+        assertEquals(4, node.getNextIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+        assertEquals(4, node.getNextIndex("ghi"));
+    }
+
+    @Test
+    void failedAppendResponsesDecrementNextIndex() {
+        RaftNode node = leaderWithThreeEntries();
+        AppendEntriesResponse failure = new AppendEntriesResponse(node.getCurrentTerm(), false, 0);
+
+        node.handleAppendEntriesResponse(failure, "def");
+        assertEquals(3, node.getNextIndex("def"));
+
+        node.handleAppendEntriesResponse(failure, "def");
+        assertEquals(2, node.getNextIndex("def"));
+        assertEquals(4, node.getNextIndex("ghi"));
+    }
+
+    @Test
+    void failedAppendResponsesNeverDecrementNextIndexBelowOne() {
+        RaftNode node = leaderWithThreeEntries();
+        AppendEntriesResponse failure = new AppendEntriesResponse(node.getCurrentTerm(), false, 0);
+
+        for (int i = 0; i < 10; i++) {
+            node.handleAppendEntriesResponse(failure, "def");
+        }
+
+        assertEquals(1, node.getNextIndex("def"));
+        assertEquals(0, node.getMatchIndex("def"));
+        assertEquals(4, node.getNextIndex("ghi"));
+    }
+
+    @Test
+    void staleSuccessfulAppendResponseDoesNotLowerMatchIndex() {
+        RaftNode node = leaderWithThreeEntries();
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 1), "def");
+
+        assertEquals(3, node.getMatchIndex("def"));
+        assertEquals(4, node.getNextIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+        assertEquals(4, node.getNextIndex("ghi"));
+    }
+
+    @Test
+    void lowerTermAppendEntriesResponseDoesNotChangeReplicationIndexes() {
+        RaftNode node = leaderWithThreeEntries();
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm() - 1, true, 3), "def");
+
+        assertEquals(0, node.getMatchIndex("def"));
+        assertEquals(4, node.getNextIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+        assertEquals(4, node.getNextIndex("ghi"));
+    }
+
+    @Test
+    void appendEntriesResponseAfterSteppingDownDoesNotChangeReplicationIndexes() {
+        RaftNode node = leaderWithThreeEntries();
+        node.becomeFollower(node.getCurrentTerm() + 1);
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
+
+        assertEquals(0, node.getMatchIndex("def"));
+        assertEquals(4, node.getNextIndex("def"));
+        assertEquals(0, node.getMatchIndex("ghi"));
+        assertEquals(4, node.getNextIndex("ghi"));
+    }
+
+    private static RaftNode leaderWithThreeEntries() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        node.appendEntry(new LogEntry(1, "a"));
+        node.appendEntry(new LogEntry(1, "b"));
+        node.appendEntry(new LogEntry(1, "c"));
+        node.becomeCandidate();
+        node.becomeLeader();
+        return node;
     }
 }
 
