@@ -1212,5 +1212,41 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(List.of("x", "y"), node2.applied);
         assertEquals(List.of("x", "y"), node3.applied);
     }
+
+    @Test
+    void uncommittedEntriesFromOldLeaderAreOverwritten() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"), () -> 100);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"), () -> 200);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) network.step();
+        assertSame(node1, network.leaders().get(0));
+        network.disconnect("abc");
+        assertEquals(1, node1.propose("stale"));
+
+        for (int i = 0; i < 600 && !(node2.getCurrentRole() == Role.LEADER || node3.getCurrentRole() == Role.LEADER); i++) {
+            network.step();
+        }
+        RaftNode newLeader = (node2.getCurrentRole() == Role.LEADER) ? node2 : node3;
+        RaftNode otherFollower = (newLeader == node2) ? node3 : node2;
+        assertTrue(newLeader.getCurrentTerm() > node1.getCurrentTerm());
+        assertEquals(1, newLeader.propose("fresh"));
+        for (int i = 0; i < 300 && !otherFollower.applied.equals(List.of("fresh")); i++) {
+            network.step();
+        }
+        assertEquals(List.of("fresh"), otherFollower.applied);
+        assertEquals(List.of(), node1.applied);   
+        network.reconnect("abc");
+        for (int i = 0; i < 600 && !node1.applied.equals(List.of("fresh")); i++) {
+            network.step();
+        }
+        assertEquals(List.of("fresh"), newLeader.applied);
+        assertEquals(Role.FOLLOWER, node1.getCurrentRole());
+        assertEquals(1, node1.lastLogIndex());
+        assertEquals(newLeader.getCurrentTerm(), node1.termAt(1));
+    }
 }
 
