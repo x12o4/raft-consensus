@@ -719,6 +719,19 @@ void threeNodesElectOneLeaderAndKeepIt() {
         }
 
         @Test
+        void followerAppliesOnlyEntriesCoveredByLeaderCommit() {
+            RaftNode node = new RaftNode("abc");
+
+            node.handleAppendEntries(appendRequest(1, 0, 0, List.of(
+                    new LogEntry(1, "a"),
+                    new LogEntry(1, "b"),
+                    new LogEntry(1, "c")), 2));
+
+            assertEquals(2, node.getCommitIndex());
+            assertEquals(List.of("a", "b"), node.applied);
+        }
+
+        @Test
         void commitIndexIsCappedAtLastNewEntry() {
             RaftNode node = new RaftNode("abc");
             node.handleAppendEntries(appendRequest(1, 0, 0, List.of(new LogEntry(1, "a"), new LogEntry(1, "b")), 5));
@@ -980,6 +993,23 @@ void threeNodesElectOneLeaderAndKeepIt() {
                 new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
 
         assertEquals(3, node.getCommitIndex());
+        assertEquals(List.of("a", "b", "c"), node.applied);
+    }
+
+    @Test
+    void laterCommitAdvanceAppliesOnlyNewEntries() {
+        RaftNode node = leaderWithThreeEntries();
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
+
+        assertEquals(4, node.propose("d"));
+        AppendEntriesResponse success = new AppendEntriesResponse(node.getCurrentTerm(), true, 4);
+        node.handleAppendEntriesResponse(success, "def");
+
+        assertEquals(List.of("a", "b", "c", "d"), node.applied);
+
+        node.handleAppendEntriesResponse(success, "def");
+        assertEquals(List.of("a", "b", "c", "d"), node.applied);
     }
 
     @Test

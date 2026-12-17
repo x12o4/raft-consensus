@@ -35,10 +35,10 @@ public class RaftNode {
     private List<LogEntry> log = new ArrayList<>();
     private int commitIndex = 0;
     private int lastApplied = 0;
+    List<String> applied = new ArrayList<>();
     private final Map<String, Integer> nextIndex = new HashMap<>();
     private final Map<String, Integer> matchIndex = new HashMap<>();
 
-    
     
 
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout) {
@@ -210,6 +210,7 @@ public class RaftNode {
         if(request.leaderCommit() > commitIndex) {
             int lastNewIndex = request.prevLogIndex() + request.entries().size();
             commitIndex = Math.min(request.leaderCommit(), lastNewIndex);
+            applyCommited();
         }
         
         
@@ -307,8 +308,17 @@ public class RaftNode {
             }
             if (count >= majoritySize() && termAt(N) == currentTerm) {
                 commitIndex = N;
+                applyCommited();
                 break;
             }
+        }
+    }
+
+    public void applyCommited() {
+        while(lastApplied < commitIndex) {
+            lastApplied++;
+            LogEntry entry = log.get(lastApplied - 1);
+            applied.add(entry.command());
         }
     }
 }
