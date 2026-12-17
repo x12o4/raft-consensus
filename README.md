@@ -14,7 +14,7 @@ A from-scratch implementation of the [Raft consensus algorithm](https://raft.git
 
 - [x] Node state and role transitions (follower, candidate, leader)
 - [x] Leader election (`RequestVote`, randomised election timeouts, heartbeats)
-- [ ] Log replication (`AppendEntries`, commit index, applying entries)
+- [x] Log replication (`AppendEntries`, commit index, applying entries)
 - [ ] Persistence (`currentTerm`, `votedFor`, `log`) and crash recovery
 - [ ] Replicated key-value store with a client
 - [ ] Real network transport (replacing the in-memory one)
