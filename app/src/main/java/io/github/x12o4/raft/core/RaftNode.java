@@ -321,4 +321,6 @@ public class RaftNode {
             applied.add(entry.command());
         }
     }
+
+    
 }

@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import io.github.x12o4.raft.transport.FakeTransport;
@@ -1172,6 +1174,43 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(List.of("x"), node1.applied);
         assertEquals(List.of("x"), node2.applied);
         assertEquals(List.of("x"), node3.applied);
+    }
+
+    @Test
+    void disconnectedFollowerCatchesUpAfterReconnecting() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"), () -> 100);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"), () -> 200);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) {
+            network.step();
+        }
+        assertEquals(1, network.leaders().size());  
+        RaftNode leader = network.leaders().get(0);
+        assertSame(node1, leader);
+        network.disconnect("ghi");
+
+        leader.propose("x");
+        leader.propose("y");
+    
+        for(int i = 0; i < 200; i++) network.step();
+        assertEquals(List.of("x", "y"), node1.applied);
+        assertEquals(List.of("x", "y"), node2.applied);
+        assertEquals(List.of(), node3.applied);
+        
+        network.reconnect("ghi");
+    
+        for (int i = 0; i < 600 && !node3.applied.equals(List.of("x", "y")); i++) {
+            network.step();
+        }
+        assertEquals(List.of("x", "y"), node1.applied);
+        assertEquals(List.of("x", "y"), node2.applied);
+        assertEquals(List.of("x", "y"), node3.applied);
     }
 }
 
