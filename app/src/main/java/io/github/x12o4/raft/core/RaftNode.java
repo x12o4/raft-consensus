@@ -257,6 +257,7 @@ public class RaftNode {
             matchIndex.put(followerId,
                     Math.max(matchIndex.getOrDefault(followerId, 0), response.matchIndex()));
             nextIndex.put(followerId, matchIndex.get(followerId) + 1);
+            advanceCommitIndex();
         }
        else {
             nextIndex.put(followerId, Math.max(1, nextIndex.get(followerId) - 1));
@@ -294,5 +295,20 @@ public class RaftNode {
         LogEntry entry = new LogEntry(currentTerm, command);
         log.add(entry);
         return lastLogIndex();
+    }
+
+    private void advanceCommitIndex() {
+        for (int N = lastLogIndex(); N > commitIndex; N--) {
+            int count = 1; // Count self
+            for (String peerId : peerIds) {
+                if (matchIndex.getOrDefault(peerId, 0) >= N) {
+                    count++;
+                }
+            }
+            if (count >= majoritySize() && termAt(N) == currentTerm) {
+                commitIndex = N;
+                break;
+            }
+        }
     }
 }

@@ -966,6 +966,65 @@ void threeNodesElectOneLeaderAndKeepIt() {
     }
 
     @Test
+    void leaderDoesNotCommitEntriesUntilReplicated() {
+        RaftNode node = leaderWithThreeEntries();
+
+        assertEquals(0, node.getCommitIndex());
+    }
+
+    @Test
+    void majoritySuccessAtLastLogIndexCommitsEntries() {
+        RaftNode node = leaderWithThreeEntries();
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
+
+        assertEquals(3, node.getCommitIndex());
+    }
+
+    @Test
+    void majoritySuccessCommitsOnlyThroughTheReportedMatchIndex() {
+        RaftNode node = leaderWithThreeEntries();
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 2), "def");
+
+        assertEquals(2, node.getCommitIndex());
+    }
+
+    @Test
+    void secondPeerSuccessDoesNotMoveCommitIndexPastLastEntry() {
+        RaftNode node = leaderWithThreeEntries();
+        AppendEntriesResponse success = new AppendEntriesResponse(node.getCurrentTerm(), true, 3);
+
+        node.handleAppendEntriesResponse(success, "def");
+        node.handleAppendEntriesResponse(success, "ghi");
+
+        assertEquals(3, node.getCommitIndex());
+    }
+
+    @Test
+    void onlyCurrentTermEntryAdvancesCommitIndexForOlderEntries() {
+        RaftNode node = new RaftNode("abc", Set.of("def", "ghi"));
+        assertTrue(node.becomeCandidate());
+        assertTrue(node.becomeCandidate());
+        node.appendEntry(new LogEntry(1, "a"));
+        node.appendEntry(new LogEntry(1, "b"));
+        node.appendEntry(new LogEntry(1, "c"));
+        assertTrue(node.becomeLeader());
+
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 3), "def");
+        assertEquals(0, node.getCommitIndex());
+
+        assertEquals(4, node.propose("new"));
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 4), "def");
+
+        assertEquals(4, node.getCommitIndex());
+    }
+
+    @Test
     void successfulAppendResponseUpdatesOnlyRespondingPeer() {
         RaftNode node = leaderWithThreeEntries();
 
