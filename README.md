@@ -1,5 +1,7 @@
 # Raft (Java)
 
+[![CI](https://github.com/x12o4/raft-project/actions/workflows/ci.yml/badge.svg)](https://github.com/x12o4/raft-project/actions/workflows/ci.yml)
+
 A from-scratch implementation of the [Raft consensus algorithm](https://raft.github.io/raft.pdf) in Java, built to learn how distributed consensus works.
 
 > **Status:** early development. Nothing below is claimed as done until its box is ticked.
