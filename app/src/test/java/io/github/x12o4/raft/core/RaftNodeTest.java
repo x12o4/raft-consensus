@@ -1145,5 +1145,33 @@ void threeNodesElectOneLeaderAndKeepIt() {
         node.becomeLeader();
         return node;
     }
+
+    @Test
+    void proposalIsReplicatedCommittedAndAppliedOnAllNodes() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"), () -> 100);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"), () -> 200);
+
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 100 && network.leaders().isEmpty(); i++) {
+            network.step();
+        }
+
+        assertEquals(1, network.leaders().size());
+        RaftNode leader = network.leaders().get(0);
+        assertEquals(Role.LEADER, leader.getCurrentRole());
+        leader.propose("x");
+
+        for(int i = 0; i < 120 && network.leaders().size() == 1; i++) {
+            network.step();
+        }
+        assertEquals(List.of("x"), node1.applied);
+        assertEquals(List.of("x"), node2.applied);
+        assertEquals(List.of("x"), node3.applied);
+    }
 }
 
