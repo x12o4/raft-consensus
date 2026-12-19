@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.x12o4.raft.core.LogEntry;
 import io.github.x12o4.raft.core.RaftNode;
+import io.github.x12o4.raft.core.Role;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
@@ -23,10 +24,15 @@ public class InMemoryStorageTest {
     @Test
     void freshStorageLoadsDefaultState() {
         InMemoryStorage storage = new InMemoryStorage();
+        RaftNode node = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
 
         assertEquals(0, storage.load().currentTerm());
         assertNull(storage.load().votedFor());
         assertEquals(List.of(), storage.load().log());
+        assertEquals(0, node.getCurrentTerm());
+        assertNull(node.getVotedFor());
+        assertEquals(Role.FOLLOWER, node.getCurrentRole());
+        assertFalse(node.handleAppendEntries(appendRequest(0, 1, 0, List.of())).success());
     }
 
     @Test
@@ -176,6 +182,56 @@ public class InMemoryStorageTest {
 
         assertEquals(new PersistentState(1, "node-1", List.of(new LogEntry(1, "command"))),
             storage.load());
+    }
+
+    @Test
+    void termAndVoteSurviveNodeRestart() {
+        InMemoryStorage storage = new InMemoryStorage();
+        RaftNode firstNode = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
+        assertTrue(firstNode.becomeCandidate());
+
+        RaftNode restartedNode = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
+
+        assertEquals(1, restartedNode.getCurrentTerm());
+        assertEquals("node-1", restartedNode.getVotedFor());
+        assertEquals(Role.FOLLOWER, restartedNode.getCurrentRole());
+    }
+
+    @Test
+    void logSurvivesNodeRestartWithItsEntryTerms() {
+        InMemoryStorage storage = new InMemoryStorage();
+        RaftNode firstNode = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
+        List<LogEntry> entries = List.of(
+            new LogEntry(1, "a"),
+            new LogEntry(1, "b"),
+            new LogEntry(2, "c"));
+        assertTrue(firstNode.handleAppendEntries(appendRequest(2, 0, 0, entries)).success());
+
+        RaftNode restartedNode = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
+
+        assertEquals(2, restartedNode.getCurrentTerm());
+        for (int i = 0; i < entries.size(); i++) {
+            LogEntry entry = entries.get(i);
+            AppendEntriesResponse response = restartedNode.handleAppendEntries(
+                appendRequest(2, i + 1, entry.term(), List.of()));
+            assertTrue(response.success());
+        }
+    }
+
+    @Test
+    void restartedNodeDoesNotGrantAnotherVoteInTheSameTerm() {
+        InMemoryStorage storage = new InMemoryStorage();
+        RaftNode firstNode = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
+        RequestVoteRequest voteForDef = new RequestVoteRequest(1, "def", 0, 0);
+        assertTrue(firstNode.handleRequestVote(voteForDef).voteGranted());
+
+        RaftNode restartedNode = new RaftNode("node-1", Set.of(), new FakeTransport(), () -> 5, storage);
+        PersistentState storedState = storage.load();
+
+        assertFalse(restartedNode.handleRequestVote(
+            new RequestVoteRequest(1, "ghi", 0, 0)).voteGranted());
+        assertEquals(storedState, storage.load());
+        assertTrue(restartedNode.handleRequestVote(voteForDef).voteGranted());
     }
 
     private static AppendEntriesRequest appendRequest(

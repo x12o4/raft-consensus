@@ -51,8 +51,10 @@ public class RaftNode {
     this.transport = transport;
     this.storage = storage;
     this.electionTimeout = electionTimeout;   // must come BEFORE the timer call below
-    this.currentTerm = 0;
-    this.votedFor = null;
+    PersistentState savedState = storage.load();
+    this.currentTerm = savedState.currentTerm();
+    this.votedFor = savedState.votedFor();
+    this.log = new ArrayList<>(savedState.log());
     this.currentRole = Role.FOLLOWER;
     
     newTargetandResetCounter();
