@@ -4,6 +4,9 @@ import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
+import io.github.x12o4.raft.storage.InMemoryStorage;
+import io.github.x12o4.raft.storage.PersistentState;
+import io.github.x12o4.raft.storage.Storage;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -38,20 +41,26 @@ public class RaftNode {
     List<String> applied = new ArrayList<>();
     private final Map<String, Integer> nextIndex = new HashMap<>();
     private final Map<String, Integer> matchIndex = new HashMap<>();
+    private final Storage storage;
 
     
 
-    public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout) {
+    public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout, Storage storage) {
     this.nodeId = nodeId;
     this.peerIds = new HashSet<>(peerIds);
     this.transport = transport;
+    this.storage = storage;
     this.electionTimeout = electionTimeout;   // must come BEFORE the timer call below
     this.currentTerm = 0;
     this.votedFor = null;
     this.currentRole = Role.FOLLOWER;
+    
     newTargetandResetCounter();
 }
-
+    
+    public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout) {
+        this(nodeId, peerIds, transport, electionTimeout, new InMemoryStorage());
+    }
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport) {
         this(nodeId, peerIds, transport,
                 () -> ThreadLocalRandom.current().nextInt(MIN_ELECTION_TIMEOUT, MAX_ELECTION_TIMEOUT));
@@ -76,6 +85,7 @@ public class RaftNode {
             votesReceived.add(nodeId);
             votedFor = nodeId;
             currentRole = Role.CANDIDATE;
+            persist();
             return true;
         }
         return false;
@@ -99,6 +109,7 @@ public class RaftNode {
         if (term > currentTerm) {
             currentTerm = term;
             votedFor = null;
+            persist();
             currentRole = Role.FOLLOWER;
             return true;
         } else if (term == currentTerm) {
@@ -135,6 +146,7 @@ public class RaftNode {
         if (canVote && isCandidateLogUpToDate(request)) {
             votedFor = request.candidateId();
             newTargetandResetCounter();
+            persist();
             return new RequestVoteResponse(currentTerm, true);
         }
         return new RequestVoteResponse(currentTerm, false);
@@ -186,6 +198,7 @@ public class RaftNode {
     }
 
     public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request) {
+        boolean logChanged = false;
         if(request.term() < currentTerm) {
             return new AppendEntriesResponse(currentTerm, false, 0);
         } 
@@ -201,10 +214,16 @@ public class RaftNode {
                 if (termAt(index) != entry.term()) {
                     log.subList(index - 1, log.size()).clear();  // conflict, drop this entry and all after it
                     log.add(entry);
+                    logChanged = true;
                 }
             } else {
                 log.add(entry); 
+                logChanged = true;
             }
+        }
+
+        if(logChanged) {
+            persist();
         }
 
         if(request.leaderCommit() > commitIndex) {
@@ -280,6 +299,7 @@ public class RaftNode {
 
     void appendEntry(LogEntry entry) {
         log.add(entry);
+        persist();
     }
 
     public int getCommitIndex() {
@@ -295,6 +315,7 @@ public class RaftNode {
         }
         LogEntry entry = new LogEntry(currentTerm, command);
         log.add(entry);
+        persist();
         return lastLogIndex();
     }
 
@@ -322,5 +343,8 @@ public class RaftNode {
         }
     }
 
+    private void persist() {
+        storage.save(new PersistentState(currentTerm, votedFor, log));
+    }
     
 }
