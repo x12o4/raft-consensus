@@ -103,4 +103,9 @@ public class InMemoryNetwork {
         }
         return leaders;
     }
-}
+
+    public void crash(String nodeId) {
+        nodes.remove(nodeId);
+    }
+
+} 

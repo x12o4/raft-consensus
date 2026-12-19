@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
+import io.github.x12o4.raft.storage.InMemoryStorage;
 import io.github.x12o4.raft.transport.FakeTransport;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
@@ -1247,6 +1248,47 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(Role.FOLLOWER, node1.getCurrentRole());
         assertEquals(1, node1.lastLogIndex());
         assertEquals(newLeader.getCurrentTerm(), node1.termAt(1));
+    }
+
+    @Test
+    void restartedFollowerKeepsItsLogAndRejoins() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        InMemoryStorage storage1 = new InMemoryStorage();
+        InMemoryStorage storage2 = new InMemoryStorage();
+        InMemoryStorage storage3 = new InMemoryStorage();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"), () -> 100, storage1);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150, storage2);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"), () -> 200, storage3);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) network.step();
+        assertEquals(1, network.leaders().size());
+        RaftNode leader = network.leaders().get(0);
+        assertEquals(1, leader.propose("x"));
+        for (int i = 0; i < 300 && !(node1.applied.equals(List.of("x")) && node2.applied.equals(List.of("x")) && node3.applied.equals(List.of("x"))); i++) network.step();
+        assertEquals(List.of("x"), node1.applied);
+        assertEquals(List.of("x"), node2.applied);
+        assertEquals(List.of("x"), node3.applied);
+        
+        network.crash("def");
+        
+        RaftNode restarted = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"), () -> 150, storage2);
+        network.register(restarted);
+        assertEquals(leader.getCurrentTerm(), restarted.getCurrentTerm());
+
+        assertEquals(1, restarted.lastLogIndex()); 
+        assertEquals(Role.FOLLOWER, restarted.getCurrentRole());
+        assertEquals(List.of(), restarted.applied);      
+        for (int i = 0; i < 300; i++) network.step();
+        
+        assertEquals(1, network.leaders().size());
+        assertSame(leader, network.leaders().get(0));  
+        assertEquals(1, leader.getCurrentTerm());
+        assertEquals(1, network.leaders().size());
+        assertEquals(List.of("x"), restarted.applied);
     }
 }
 
