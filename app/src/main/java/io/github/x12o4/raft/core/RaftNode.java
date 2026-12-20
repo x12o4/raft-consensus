@@ -114,17 +114,23 @@ public class RaftNode {
     }
 
     public boolean becomeFollower(int term) {
-        if (term > currentTerm) {
+        if (term < currentTerm) {
+            return false;
+        }
+        boolean wasLeader = currentRole == Role.LEADER;
+        boolean termChanged = term > currentTerm;
+        if (termChanged) {
             currentTerm = term;
             votedFor = null;
-            persist();
-            currentRole = Role.FOLLOWER;
-            return true;
-        } else if (term == currentTerm) {
-            currentRole = Role.FOLLOWER;
-            return true;
         }
-        return false;
+        currentRole = Role.FOLLOWER;
+        if (termChanged) {
+            persist();
+        }
+        if (wasLeader) {
+            failPending();
+        }
+        return true;
     }
 
     public String getNodeId() {
@@ -368,5 +374,12 @@ public class RaftNode {
     private void persist() {
         storage.save(new PersistentState(currentTerm, votedFor, log));
     }
+
+    private void failPending() {
+    for (CompletableFuture<String> waiting : pending.values()) {
+        waiting.completeExceptionally(new NotLeaderException());
+    }
+    pending.clear();
+}
     
 }

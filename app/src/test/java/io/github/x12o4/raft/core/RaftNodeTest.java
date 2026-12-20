@@ -944,6 +944,25 @@ void threeNodesElectOneLeaderAndKeepIt() {
     }
 
     @Test
+    void steppingDownFailsPendingSubmitAndReplacementAtItsIndexDoesNotCompleteIt() {
+        KeyValueStore store = new KeyValueStore();
+        RaftNode leader = leaderWithKeyValueStore(store);
+        CompletableFuture<String> result = leader.submit("SET x 1");
+        int higherTerm = leader.getCurrentTerm() + 1;
+
+        assertTrue(leader.becomeFollower(higherTerm));
+        assertTrue(result.isCompletedExceptionally());
+
+        AppendEntriesResponse response = leader.handleAppendEntries(
+                appendRequest(higherTerm, 0, 0, List.of(new LogEntry(higherTerm, "SET y 2")), 1));
+
+        assertTrue(response.success());
+        assertTrue(result.isCompletedExceptionally());
+        assertEquals("NOT_FOUND", store.apply("GET x"));
+        assertEquals("2", store.apply("GET y"));
+    }
+
+    @Test
     void submittedGetReturnsStateMachineResultAfterCommit() throws Exception {
         RaftNode node = leaderWithKeyValueStore(new KeyValueStore());
         CompletableFuture<String> setResult = node.submit("SET x 1");
@@ -995,6 +1014,61 @@ void threeNodesElectOneLeaderAndKeepIt() {
 
         assertTrue(result.isDone());
         assertEquals("OK", result.get());
+    }
+
+    @Test
+    void disconnectedLeaderSubmitFailsWhenReplacedByNewLeader() throws Exception {
+        InMemoryNetwork network = new InMemoryNetwork();
+        InMemoryStorage storage1 = new InMemoryStorage();
+        InMemoryStorage storage2 = new InMemoryStorage();
+        InMemoryStorage storage3 = new InMemoryStorage();
+        KeyValueStore store1 = new KeyValueStore();
+        KeyValueStore store2 = new KeyValueStore();
+        KeyValueStore store3 = new KeyValueStore();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"),
+                () -> 100, storage1, store1);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"),
+                () -> 150, storage2, store2);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"),
+                () -> 200, storage3, store3);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) {
+            network.step();
+        }
+        assertSame(node1, network.leaders().get(0));
+        network.disconnect("abc");
+
+        CompletableFuture<String> staleResult = node1.submit("SET x 1");
+        assertFalse(staleResult.isDone());
+        for (int i = 0; i < 300
+                && node2.getCurrentRole() != Role.LEADER
+                && node3.getCurrentRole() != Role.LEADER; i++) {
+            network.step();
+        }
+
+        RaftNode newLeader = node2.getCurrentRole() == Role.LEADER ? node2 : node3;
+        assertEquals(Role.LEADER, newLeader.getCurrentRole());
+        CompletableFuture<String> committedResult = newLeader.submit("SET y 2");
+        for (int i = 0; i < 300 && !committedResult.isDone(); i++) {
+            network.step();
+        }
+        assertEquals("OK", committedResult.get());
+
+        network.reconnect("abc");
+        for (int i = 0; i < 300 && node1.getCurrentRole() == Role.LEADER; i++) {
+            network.step();
+        }
+        assertEquals(Role.FOLLOWER, node1.getCurrentRole());
+        for (int i = 0; i < 100 && !store1.apply("GET y").equals("2"); i++) {
+            network.step();
+        }
+
+        assertTrue(staleResult.isCompletedExceptionally());
+        assertEquals("NOT_FOUND", store1.apply("GET x"));
+        assertEquals("2", store1.apply("GET y"));
     }
 
     private static RaftNode leaderWithKeyValueStore(KeyValueStore store) {
