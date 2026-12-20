@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 
 class RaftNodeTest {
@@ -926,6 +927,83 @@ void threeNodesElectOneLeaderAndKeepIt() {
         int index2 = node.propose("cmd2");
         assertEquals(2, index2);
         assertEquals(node.getCurrentTerm(), node.termAt(2));
+    }
+
+    @Test
+    void submittedCommandCompletesOnlyAfterCommit() throws Exception {
+        RaftNode node = leaderWithKeyValueStore(new KeyValueStore());
+
+        CompletableFuture<String> result = node.submit("SET x 1");
+
+        assertFalse(result.isDone());
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 1), "def");
+
+        assertTrue(result.isDone());
+        assertEquals("OK", result.get());
+    }
+
+    @Test
+    void submittedGetReturnsStateMachineResultAfterCommit() throws Exception {
+        RaftNode node = leaderWithKeyValueStore(new KeyValueStore());
+        CompletableFuture<String> setResult = node.submit("SET x 1");
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 1), "def");
+        assertEquals("OK", setResult.get());
+
+        CompletableFuture<String> getResult = node.submit("GET x");
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), true, 2), "def");
+
+        assertEquals("1", getResult.get());
+    }
+
+    @Test
+    void submitOnFollowerReturnsExceptionallyCompletedFuture() {
+        RaftNode follower = new RaftNode("abc");
+
+        CompletableFuture<String> result = follower.submit("SET x 1");
+
+        assertTrue(result.isCompletedExceptionally());
+    }
+
+    @Test
+    void submittedCommandCompletesInClusterAfterReplication() throws Exception {
+        InMemoryNetwork network = new InMemoryNetwork();
+        KeyValueStore store1 = new KeyValueStore();
+        KeyValueStore store2 = new KeyValueStore();
+        KeyValueStore store3 = new KeyValueStore();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"),
+                () -> 100, new InMemoryStorage(), store1);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"),
+                () -> 150, new InMemoryStorage(), store2);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"),
+                () -> 200, new InMemoryStorage(), store3);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) {
+            network.step();
+        }
+
+        assertEquals(1, network.leaders().size());
+        CompletableFuture<String> result = network.leaders().get(0).submit("SET x 1");
+        for (int i = 0; i < 300 && !result.isDone(); i++) {
+            network.step();
+        }
+
+        assertTrue(result.isDone());
+        assertEquals("OK", result.get());
+    }
+
+    private static RaftNode leaderWithKeyValueStore(KeyValueStore store) {
+        RaftNode node = new RaftNode(
+                "abc", Set.of("def", "ghi"), new FakeTransport(), () -> 5,
+                new InMemoryStorage(), store);
+        node.becomeCandidate();
+        node.becomeLeader();
+        return node;
     }
 
     @Test

@@ -10,11 +10,12 @@ import io.github.x12o4.raft.storage.Storage;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
-
+import java.util.concurrent.CompletableFuture;
 import io.github.x12o4.raft.transport.NoOpTransport;
 import io.github.x12o4.raft.transport.Transport;
 import java.util.function.IntSupplier;
@@ -43,7 +44,7 @@ public class RaftNode {
     private final Map<String, Integer> matchIndex = new HashMap<>();
     private final Storage storage;
     private final StateMachine stateMachine;
-
+    private final Map<Integer, CompletableFuture<String>> pending = new HashMap<>();
     
 
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout, Storage storage) {
@@ -326,6 +327,15 @@ public class RaftNode {
         return lastLogIndex();
     }
 
+    public CompletableFuture<String> submit(String command) {
+        if (currentRole != Role.LEADER) {
+            return CompletableFuture.failedFuture(new NotLeaderException());
+        }
+        int index = propose(command);
+        CompletableFuture<String> future = new CompletableFuture<>();
+        pending.put(index, future);
+        return future;
+    }
     private void advanceCommitIndex() {
         for (int N = lastLogIndex(); N > commitIndex; N--) {
             int count = 1; // Count self
@@ -347,7 +357,11 @@ public class RaftNode {
             lastApplied++;
             LogEntry entry = log.get(lastApplied - 1);
             applied.add(entry.command());
-            stateMachine.apply(entry.command());
+            String result = stateMachine.apply(entry.command());
+            CompletableFuture<String> future = pending.remove(lastApplied);
+            if (future != null) {
+                future.complete(result);
+            }
         }
     }
 
