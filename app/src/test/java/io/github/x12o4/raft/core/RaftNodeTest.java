@@ -11,12 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
+import io.github.x12o4.raft.kv.KeyValueStore;
 import io.github.x12o4.raft.storage.InMemoryStorage;
 import io.github.x12o4.raft.transport.FakeTransport;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
 import io.github.x12o4.raft.transport.InMemoryNetwork;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
@@ -1017,6 +1019,47 @@ void threeNodesElectOneLeaderAndKeepIt() {
     }
 
     @Test
+    void committedEntriesApplyToStateMachineInOrderExactlyOnce() {
+        List<String> seen = new ArrayList<>();
+        RaftNode node = new RaftNode(
+                "abc", Set.of(), new FakeTransport(), () -> 5, new InMemoryStorage(),
+                command -> {
+                    seen.add(command);
+                    return "";
+                });
+        List<LogEntry> entries = List.of(
+                new LogEntry(1, "first"),
+                new LogEntry(1, "second"),
+                new LogEntry(1, "third"));
+
+        AppendEntriesResponse response = node.handleAppendEntries(
+                appendRequest(1, 0, 0, entries, 3));
+
+        assertTrue(response.success());
+        assertEquals(List.of("first", "second", "third"), seen);
+    }
+
+    @Test
+    void uncommittedEntriesAreNotAppliedToStateMachine() {
+        List<String> seen = new ArrayList<>();
+        RaftNode node = new RaftNode(
+                "abc", Set.of(), new FakeTransport(), () -> 5, new InMemoryStorage(),
+                command -> {
+                    seen.add(command);
+                    return "";
+                });
+
+        AppendEntriesResponse response = node.handleAppendEntries(
+                appendRequest(1, 0, 0, List.of(
+                        new LogEntry(1, "first"),
+                        new LogEntry(1, "second"),
+                        new LogEntry(1, "third")), 0));
+
+        assertTrue(response.success());
+        assertEquals(List.of(), seen);
+    }
+
+    @Test
     void majoritySuccessCommitsOnlyThroughTheReportedMatchIndex() {
         RaftNode node = leaderWithThreeEntries();
 
@@ -1335,6 +1378,91 @@ void threeNodesElectOneLeaderAndKeepIt() {
         assertEquals(Role.FOLLOWER, restarted.getCurrentRole());
         assertEquals(newLeader.getCurrentTerm(), restarted.getCurrentTerm());
         assertEquals(List.of("x"), restarted.applied);
+    }
+
+    @Test
+    void proposedCommandAppliesToEachNodesKeyValueStore() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        KeyValueStore store1 = new KeyValueStore();
+        KeyValueStore store2 = new KeyValueStore();
+        KeyValueStore store3 = new KeyValueStore();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"),
+                () -> 100, new InMemoryStorage(), store1);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"),
+                () -> 150, new InMemoryStorage(), store2);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"),
+                () -> 200, new InMemoryStorage(), store3);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) {
+            network.step();
+        }
+
+        assertEquals(1, network.leaders().size());
+        RaftNode leader = network.leaders().get(0);
+        assertEquals(1, leader.propose("SET x 1"));
+        for (int i = 0; i < 300
+                && !(store1.apply("GET x").equals("1")
+                && store2.apply("GET x").equals("1")
+                && store3.apply("GET x").equals("1")); i++) {
+            network.step();
+        }
+
+        assertEquals("1", store1.apply("GET x"));
+        assertEquals("1", store2.apply("GET x"));
+        assertEquals("1", store3.apply("GET x"));
+    }
+
+    @Test
+    void restartedFollowerRebuildsKeyValueStoreFromCommittedLog() {
+        InMemoryNetwork network = new InMemoryNetwork();
+        InMemoryStorage storage1 = new InMemoryStorage();
+        InMemoryStorage storage2 = new InMemoryStorage();
+        InMemoryStorage storage3 = new InMemoryStorage();
+        KeyValueStore store1 = new KeyValueStore();
+        KeyValueStore store2 = new KeyValueStore();
+        KeyValueStore store3 = new KeyValueStore();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"),
+                () -> 100, storage1, store1);
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"),
+                () -> 150, storage2, store2);
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"),
+                () -> 200, storage3, store3);
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) {
+            network.step();
+        }
+
+        assertEquals(1, network.leaders().size());
+        RaftNode leader = network.leaders().get(0);
+        assertEquals(1, leader.propose("SET x 1"));
+        for (int i = 0; i < 300
+                && !(store1.apply("GET x").equals("1")
+                && store2.apply("GET x").equals("1")
+                && store3.apply("GET x").equals("1")); i++) {
+            network.step();
+        }
+        assertEquals("1", store1.apply("GET x"));
+        assertEquals("1", store2.apply("GET x"));
+        assertEquals("1", store3.apply("GET x"));
+
+        network.crash("ghi");
+        KeyValueStore restartedStore = new KeyValueStore();
+        RaftNode restarted = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"),
+                () -> 200, storage3, restartedStore);
+        network.register(restarted);
+        assertEquals("NOT_FOUND", restartedStore.apply("GET x"));
+
+        for (int i = 0; i < 100 && !restartedStore.apply("GET x").equals("1"); i++) {
+            network.step();
+        }
+
+        assertEquals("1", restartedStore.apply("GET x"));
     }
 }
 

@@ -42,23 +42,28 @@ public class RaftNode {
     private final Map<String, Integer> nextIndex = new HashMap<>();
     private final Map<String, Integer> matchIndex = new HashMap<>();
     private final Storage storage;
+    private final StateMachine stateMachine;
 
     
 
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout, Storage storage) {
-    this.nodeId = nodeId;
-    this.peerIds = new HashSet<>(peerIds);
-    this.transport = transport;
-    this.storage = storage;
-    this.electionTimeout = electionTimeout;   // must come BEFORE the timer call below
-    PersistentState savedState = storage.load();
-    this.currentTerm = savedState.currentTerm();
-    this.votedFor = savedState.votedFor();
-    this.log = new ArrayList<>(savedState.log());
-    this.currentRole = Role.FOLLOWER;
-    
-    newTargetandResetCounter();
-}
+        this(nodeId, peerIds, transport, electionTimeout, storage, command -> "");
+    }
+
+    public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout, Storage storage, StateMachine stateMachine) {
+        this.nodeId = nodeId;
+        this.peerIds = new HashSet<>(peerIds);
+        this.transport = transport;
+        this.storage = storage;
+        this.electionTimeout = electionTimeout;   // must come BEFORE the timer call below
+        PersistentState savedState = storage.load();
+        this.currentTerm = savedState.currentTerm();
+        this.votedFor = savedState.votedFor();
+        this.log = new ArrayList<>(savedState.log());
+        this.currentRole = Role.FOLLOWER;
+        this.stateMachine = stateMachine;
+        newTargetandResetCounter();
+    }
     
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout) {
         this(nodeId, peerIds, transport, electionTimeout, new InMemoryStorage());
@@ -342,6 +347,7 @@ public class RaftNode {
             lastApplied++;
             LogEntry entry = log.get(lastApplied - 1);
             applied.add(entry.command());
+            stateMachine.apply(entry.command());
         }
     }
 
