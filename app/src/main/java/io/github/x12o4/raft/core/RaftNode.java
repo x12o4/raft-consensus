@@ -45,6 +45,7 @@ public class RaftNode {
     private final Storage storage;
     private final StateMachine stateMachine;
     private final Map<Integer, CompletableFuture<String>> pending = new HashMap<>();
+    private String currentLeaderId;
     
 
     public RaftNode(String nodeId, Set<String> peerIds, Transport transport, IntSupplier electionTimeout, Storage storage) {
@@ -88,6 +89,7 @@ public class RaftNode {
 
     public boolean becomeCandidate() {
         if (currentRole == Role.FOLLOWER || currentRole == Role.CANDIDATE) {
+            currentLeaderId = null;
             currentTerm++;
             votesReceived.clear();
             votesReceived.add(nodeId);
@@ -120,6 +122,7 @@ public class RaftNode {
         boolean wasLeader = currentRole == Role.LEADER;
         boolean termChanged = term > currentTerm;
         if (termChanged) {
+            currentLeaderId = null;
             currentTerm = term;
             votedFor = null;
         }
@@ -147,6 +150,10 @@ public class RaftNode {
 
     public Role getCurrentRole() {
         return currentRole;
+    }
+
+    public String getCurrentLeaderId() {
+        return currentLeaderId;
     }
 
     public RequestVoteResponse handleRequestVote(RequestVoteRequest request) {
@@ -217,6 +224,7 @@ public class RaftNode {
             return new AppendEntriesResponse(currentTerm, false, 0);
         } 
         becomeFollower(request.term());
+        currentLeaderId = request.leaderId();
         newTargetandResetCounter();
         if(request.prevLogIndex() > lastLogIndex() || termAt(request.prevLogIndex()) != request.prevLogTerm()) {
             return new AppendEntriesResponse(currentTerm, false, 0);

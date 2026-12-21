@@ -78,6 +78,58 @@ class RaftNodeTest {
         assertEquals(Role.LEADER, node.getCurrentRole());
     }
 
+    @Test
+    void freshNodeHasNoKnownLeader() {
+        RaftNode node = new RaftNode("abc");
+
+        assertNull(node.getCurrentLeaderId());
+    }
+
+    @Test
+    void validAppendEntriesRecordsLeaderId() {
+        RaftNode node = new RaftNode("abc");
+
+        AppendEntriesResponse response = node.handleAppendEntries(
+                appendRequest(1, 0, 0, List.of(), 0));
+
+        assertTrue(response.success());
+        assertEquals("leader", node.getCurrentLeaderId());
+    }
+
+    @Test
+    void staleAppendEntriesDoesNotRecordLeaderId() {
+        RaftNode node = new RaftNode("abc");
+        node.becomeFollower(1);
+
+        AppendEntriesResponse response = node.handleAppendEntries(
+                appendRequest(0, 0, 0, List.of(), 0));
+
+        assertFalse(response.success());
+        assertNull(node.getCurrentLeaderId());
+    }
+
+    @Test
+    void becomingCandidateClearsKnownLeaderId() {
+        RaftNode node = new RaftNode("abc");
+        node.handleAppendEntries(appendRequest(1, 0, 0, List.of(), 0));
+        assertEquals("leader", node.getCurrentLeaderId());
+
+        assertTrue(node.becomeCandidate());
+
+        assertNull(node.getCurrentLeaderId());
+    }
+
+    @Test
+    void becomingFollowerAtHigherTermClearsKnownLeaderId() {
+        RaftNode node = new RaftNode("abc");
+        node.handleAppendEntries(appendRequest(1, 0, 0, List.of(), 0));
+        assertEquals("leader", node.getCurrentLeaderId());
+
+        assertTrue(node.becomeFollower(node.getCurrentTerm() + 1));
+
+        assertNull(node.getCurrentLeaderId());
+    }
+
     @Test 
     void followerCannotBecomeLeader() {
         RaftNode node = new RaftNode("abc");
