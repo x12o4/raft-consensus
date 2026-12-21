@@ -116,6 +116,10 @@ public class RaftNode {
     }
 
     public boolean becomeFollower(int term) {
+        return becomeFollower(term, null);
+    }
+
+    public boolean becomeFollower(int term, String leaderId) {
         if (term < currentTerm) {
             return false;
         }
@@ -125,6 +129,9 @@ public class RaftNode {
             currentLeaderId = null;
             currentTerm = term;
             votedFor = null;
+        }
+        if (leaderId != null) {
+            currentLeaderId = leaderId;
         }
         currentRole = Role.FOLLOWER;
         if (termChanged) {
@@ -223,8 +230,7 @@ public class RaftNode {
         if(request.term() < currentTerm) {
             return new AppendEntriesResponse(currentTerm, false, 0);
         } 
-        becomeFollower(request.term());
-        currentLeaderId = request.leaderId();
+        becomeFollower(request.term(), request.leaderId());
         newTargetandResetCounter();
         if(request.prevLogIndex() > lastLogIndex() || termAt(request.prevLogIndex()) != request.prevLogTerm()) {
             return new AppendEntriesResponse(currentTerm, false, 0);
@@ -343,7 +349,7 @@ public class RaftNode {
 
     public CompletableFuture<String> submit(String command) {
         if (currentRole != Role.LEADER) {
-            return CompletableFuture.failedFuture(new NotLeaderException());
+            return CompletableFuture.failedFuture(new NotLeaderException(currentLeaderId));
         }
         int index = propose(command);
         CompletableFuture<String> future = new CompletableFuture<>();
@@ -385,7 +391,7 @@ public class RaftNode {
 
     private void failPending() {
     for (CompletableFuture<String> waiting : pending.values()) {
-        waiting.completeExceptionally(new NotLeaderException());
+        waiting.completeExceptionally(new NotLeaderException(currentLeaderId));
     }
     pending.clear();
 }

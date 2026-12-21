@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
@@ -23,6 +24,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
 
 class RaftNodeTest {
@@ -1039,6 +1041,39 @@ void threeNodesElectOneLeaderAndKeepIt() {
     }
 
     @Test
+    void followerSubmitFailureIncludesKnownLeaderHint() throws Exception {
+        RaftNode follower = new RaftNode("abc");
+        follower.handleAppendEntries(appendRequest(1, 0, 0, List.of(), 0));
+
+        NotLeaderException failure = notLeaderFailure(follower.submit("SET x 1"));
+
+        assertEquals("leader", failure.getLeaderHint());
+    }
+
+    @Test
+    void freshNodeSubmitFailureHasNullLeaderHint() throws Exception {
+        RaftNode follower = new RaftNode("abc");
+
+        NotLeaderException failure = notLeaderFailure(follower.submit("SET x 1"));
+
+        assertNull(failure.getLeaderHint());
+    }
+
+    @Test
+    void steppingDownWithAppendEntriesIncludesNewLeaderInPendingFailure() throws Exception {
+        RaftNode leader = leaderWithKeyValueStore(new KeyValueStore());
+        CompletableFuture<String> pending = leader.submit("SET x 1");
+        int higherTerm = leader.getCurrentTerm() + 1;
+
+        AppendEntriesResponse response = leader.handleAppendEntries(
+                new AppendEntriesRequest(higherTerm, "new-leader", 0, 0, List.of(), 0));
+
+        assertTrue(response.success());
+        assertEquals("new-leader", leader.getCurrentLeaderId());
+        assertEquals("new-leader", notLeaderFailure(pending).getLeaderHint());
+    }
+
+    @Test
     void submittedCommandCompletesInClusterAfterReplication() throws Exception {
         InMemoryNetwork network = new InMemoryNetwork();
         KeyValueStore store1 = new KeyValueStore();
@@ -1130,6 +1165,12 @@ void threeNodesElectOneLeaderAndKeepIt() {
         node.becomeCandidate();
         node.becomeLeader();
         return node;
+    }
+
+    private static NotLeaderException notLeaderFailure(CompletableFuture<String> future) throws Exception {
+        ExecutionException failure = assertThrows(ExecutionException.class, future::get);
+        assertTrue(failure.getCause() instanceof NotLeaderException);
+        return (NotLeaderException) failure.getCause();
     }
 
     @Test
