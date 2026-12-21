@@ -108,4 +108,8 @@ public class InMemoryNetwork {
         nodes.remove(nodeId);
     }
 
+    List<String> nodeIds() {
+        return new ArrayList<>(nodes.keySet());
+    }
+
 } 
