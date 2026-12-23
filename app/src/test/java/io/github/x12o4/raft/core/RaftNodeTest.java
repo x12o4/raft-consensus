@@ -1709,5 +1709,48 @@ void threeNodesElectOneLeaderAndKeepIt() {
 
         assertEquals("1", restartedStore.apply("GET x"));
     }
+
+    @Test
+    void replayedCommandIsNotAppliedTwice() throws Exception {
+        InMemoryNetwork network = new InMemoryNetwork();
+        KeyValueStore store1 = new KeyValueStore();
+        KeyValueStore store2 = new KeyValueStore();
+        KeyValueStore store3 = new KeyValueStore();
+        RaftNode node1 = new RaftNode("abc", Set.of("def", "ghi"), network.transportFor("abc"),
+                () -> 100, new InMemoryStorage(), new DeduplicatingStateMachine(store1));
+        RaftNode node2 = new RaftNode("def", Set.of("abc", "ghi"), network.transportFor("def"),
+                () -> 150, new InMemoryStorage(), new DeduplicatingStateMachine(store2));
+        RaftNode node3 = new RaftNode("ghi", Set.of("abc", "def"), network.transportFor("ghi"),
+                () -> 200, new InMemoryStorage(), new DeduplicatingStateMachine(store3));
+        network.register(node1);
+        network.register(node2);
+        network.register(node3);
+
+        for (int i = 0; i < 300 && network.leaders().isEmpty(); i++) network.step();
+        RaftNode leader = network.leaders().get(0);
+
+        String first = DeduplicatingStateMachine.format("c1", 1, "SET x 1");
+        String second = DeduplicatingStateMachine.format("c2", 1, "SET x 2");
+
+       
+        assertEquals("OK", await(network, leader.submit(first)));
+        assertEquals("OK", await(network, leader.submit(second)));
+        
+
+        assertEquals("OK", await(network, leader.submit(first)));
+        assertEquals("2", store1.apply("GET x"));
+    
+        for (int i = 0; i < 150; i++) network.step();
+        
+        assertEquals("2", store1.apply("GET x"));
+        assertEquals("2", store2.apply("GET x"));
+        assertEquals("2", store3.apply("GET x"));
+}
+
+    private static String await(InMemoryNetwork network, CompletableFuture<String> future) throws Exception {
+        for (int i = 0; i < 300 && !future.isDone(); i++) network.step();
+            assertTrue(future.isDone());
+            return future.get();
+    }
 }
 
