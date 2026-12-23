@@ -15,7 +15,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
-import java.util.concurrent.CompletableFuture;
 import io.github.x12o4.raft.transport.NoOpTransport;
 import io.github.x12o4.raft.transport.Transport;
 import java.util.function.IntSupplier;
