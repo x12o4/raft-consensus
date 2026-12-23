@@ -29,23 +29,23 @@ class Client {
             if (!future.isDone()) {
                 List<String> ids = network.nodeIds();
                 target = ids.get((ids.indexOf(target) + 1) % ids.size());
-                continue;                       // try next one
+                continue;                       
             }
             try {
                 return future.get();
             } catch (ExecutionException e) {
                 if (!(e.getCause() instanceof NotLeaderException nle)) {
-                    throw e;                       // some other failure: don't hide it
+                    throw e;                      
                 }
                 String hint = nle.getLeaderHint();
                 if (hint != null) {
-                    target = hint;                 // go where the node pointed us
+                    target = hint;                 
                 } else {
                     for (int i = 0; i < 50; i++) {
-                        network.step();            // give an election time to finish
+                        network.step();           
                     }
                     List<String> ids = network.nodeIds();
-                    target = ids.get((ids.indexOf(target) + 1) % ids.size());   // try the next node
+                    target = ids.get((ids.indexOf(target) + 1) % ids.size());  
                 }
             }
         }
