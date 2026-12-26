@@ -103,6 +103,7 @@ public class RaftNode {
     public boolean becomeLeader() {
         if (currentRole == Role.CANDIDATE) {
             currentRole = Role.LEADER;
+            System.out.println("Node " + nodeId + " became leader in term " + currentTerm);
             ticksSinceLastHeartbeat = 0;
             for (String peerId : peerIds) {
                 nextIndex.put(peerId, lastLogIndex() + 1);
