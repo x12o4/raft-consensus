@@ -1,18 +1,24 @@
 package io.github.x12o4.raft.net;
 
 import io.github.x12o4.raft.core.RaftNode;
+import io.github.x12o4.raft.core.NotLeaderException;
 import io.github.x12o4.raft.core.Role;
 import io.github.x12o4.raft.core.StateMachine;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
+import io.github.x12o4.raft.rpc.ClientRequest;
+import io.github.x12o4.raft.rpc.ClientResponse;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import io.github.x12o4.raft.storage.Storage;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 public final class RaftServer implements RaftHandler, AutoCloseable {
@@ -54,6 +60,33 @@ public final class RaftServer implements RaftHandler, AutoCloseable {
         return callOnEventLoop(() -> node.handleAppendEntries(request));
     }
 
+    @Override
+    public ClientResponse handleClientRequest(ClientRequest request) {
+        try {
+            CompletableFuture<String> result =
+                    callOnEventLoop(() -> node.submit(request.command()));
+            return new ClientResponse(
+                    ClientResponse.Status.OK, result.get(5, TimeUnit.SECONDS), null);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof NotLeaderException notLeader) {
+                return new ClientResponse(
+                        ClientResponse.Status.NOT_LEADER, "not leader", notLeader.getLeaderHint());
+            }
+            return new ClientResponse(
+                    ClientResponse.Status.ERROR,
+                    cause == null ? e.getMessage() : cause.getMessage(),
+                    null);
+        } catch (TimeoutException e) {
+            return new ClientResponse(ClientResponse.Status.ERROR, "timeout", null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new ClientResponse(ClientResponse.Status.ERROR, "interrupted", null);
+        } catch (RuntimeException e) {
+            return new ClientResponse(ClientResponse.Status.ERROR, e.getMessage(), null);
+        }
+    }
+
     // responses to our own requests
     @Override
     public void handleRequestVoteResponse(RequestVoteResponse response, String peerId) {
@@ -91,4 +124,6 @@ public final class RaftServer implements RaftHandler, AutoCloseable {
         transport.close();
         loop.close();
     }
+
+    
 }

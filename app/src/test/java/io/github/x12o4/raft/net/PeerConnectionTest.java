@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import io.github.x12o4.raft.core.LogEntry;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
+import io.github.x12o4.raft.rpc.ClientRequest;
+import io.github.x12o4.raft.rpc.ClientResponse;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,11 @@ class PeerConnectionTest {
 
             @Override
             public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request) {
+                return null;
+            }
+
+            @Override
+            public ClientResponse handleClientRequest(ClientRequest request) {
                 return null;
             }
 
@@ -108,6 +115,11 @@ class PeerConnectionTest {
 
             @Override
             public AppendEntriesResponse handleAppendEntries(AppendEntriesRequest request) {
+                return null;
+            }
+
+            @Override
+            public ClientResponse handleClientRequest(ClientRequest request) {
                 return null;
             }
 

@@ -2,6 +2,8 @@ package io.github.x12o4.raft.net;
 
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
+import io.github.x12o4.raft.rpc.ClientRequest;
+import io.github.x12o4.raft.rpc.ClientResponse;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import java.io.DataInputStream;
@@ -19,6 +21,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class InboundServerTest {
+
+    @Test
+    void answersClientRequestWithTheHandlersResponse() throws Exception {
+        CannedHandler handler = new CannedHandler();
+        try (InboundServer server = new InboundServer(0, handler);
+                Socket client = new Socket("127.0.0.1", server.port())) {
+            client.setSoTimeout(5000);
+            DataOutputStream out = new DataOutputStream(client.getOutputStream());
+            DataInputStream in = new DataInputStream(client.getInputStream());
+            ClientRequest request = new ClientRequest("SET key value");
+
+            Codec.writeFrame(out, request);
+
+            assertEquals(
+                    new ClientResponse(ClientResponse.Status.OK, request.command(), null),
+                    Codec.readFrame(in));
+            assertEquals(request, handler.requests.poll(5, TimeUnit.SECONDS));
+        }
+    }
 
     @Test
     void answersRequestVoteWithTheHandlersResponse() throws Exception {
@@ -120,6 +141,12 @@ class InboundServerTest {
             }
             return new AppendEntriesResponse(
                     request.term(), true, request.prevLogIndex() + request.entries().size());
+        }
+
+        @Override
+        public ClientResponse handleClientRequest(ClientRequest request) {
+            requests.add(request);
+            return new ClientResponse(ClientResponse.Status.OK, request.command(), null);
         }
 
         @Override

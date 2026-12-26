@@ -1,6 +1,7 @@
 package io.github.x12o4.raft.net;
 
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
+import io.github.x12o4.raft.rpc.ClientRequest;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -55,6 +56,7 @@ final class InboundServer implements AutoCloseable {
                 Object response = switch (message) {
                     case RequestVoteRequest r -> handler.handleRequestVote(r);
                     case AppendEntriesRequest r -> handler.handleAppendEntries(r);
+                    case ClientRequest r -> handler.handleClientRequest(r);
                     default -> null; // ignore it
                 };
                 if (response != null) {
