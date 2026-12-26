@@ -70,7 +70,7 @@ final class RealCluster implements AutoCloseable {
         int leader = -1;
         for (int i = 0; i < servers.length; i++) {
             if (servers[i] != null && servers[i].isLeader()) {
-                if (leader != -1) {
+                if (leader != -1) { 
                     return -1;
                 }
                 leader = i;
