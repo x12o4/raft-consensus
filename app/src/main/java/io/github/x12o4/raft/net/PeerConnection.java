@@ -1,8 +1,6 @@
 package io.github.x12o4.raft.net;
 
-import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
-import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -15,7 +13,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-final class PeerConnection implements AutoCloseable {
+public final class PeerConnection implements AutoCloseable {
 
     private final String peerId;
     private final InetSocketAddress address;
@@ -24,14 +22,14 @@ final class PeerConnection implements AutoCloseable {
     private volatile boolean closed;
     private final Thread sender;
 
-    PeerConnection(String peerId, InetSocketAddress address, RaftHandler handler) {
+    public PeerConnection(String peerId, InetSocketAddress address, RaftHandler handler) {
         this.peerId = peerId;
         this.address = address;
         this.handler = handler;
         this.sender = Thread.ofVirtual().name("send-" + peerId).start(this::run);
     }
 
-    void send(Object message) {
+    public void send(Object message) {
         while (!outbox.offer(message)) {
             outbox.poll();
         }
