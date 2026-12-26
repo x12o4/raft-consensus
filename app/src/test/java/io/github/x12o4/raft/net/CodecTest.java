@@ -3,6 +3,8 @@ package io.github.x12o4.raft.net;
 import io.github.x12o4.raft.core.LogEntry;
 import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
+import io.github.x12o4.raft.rpc.ClientRequest;
+import io.github.x12o4.raft.rpc.ClientResponse;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
 
@@ -20,6 +22,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class CodecTest {
@@ -43,6 +46,79 @@ public class CodecTest {
                 4, "leader", 0, 0, List.of(new LogEntry(4, "colon:\ttab\nnewline é")), 0);
 
         assertEquals(message, Codec.decode(Codec.encode(message)));
+    }
+
+    @Test
+    void clientRequestRoundTrips() throws IOException {
+        ClientRequest request = new ClientRequest("SET key value");
+
+        assertEquals(request, Codec.decode(Codec.encode(request)));
+    }
+
+    @Test
+    void clientResponsesRoundTripForEveryStatus() throws IOException {
+        List<ClientResponse> responses = List.of(
+                new ClientResponse(ClientResponse.Status.OK, "result", null),
+                new ClientResponse(ClientResponse.Status.NOT_LEADER, "retry", null),
+                new ClientResponse(ClientResponse.Status.ERROR, "failed", null));
+
+        for (ClientResponse response : responses) {
+            assertEquals(response, Codec.decode(Codec.encode(response)));
+        }
+    }
+
+    @Test
+    void clientResponseRoundTripsLeaderHintAndNullHint() throws IOException {
+        ClientResponse withHint = new ClientResponse(ClientResponse.Status.NOT_LEADER, "retry", "node-b");
+        ClientResponse withNullHint = new ClientResponse(ClientResponse.Status.OK, "done", null);
+
+        assertEquals(withHint, Codec.decode(Codec.encode(withHint)));
+        ClientResponse decodedNullHint = (ClientResponse) Codec.decode(Codec.encode(withNullHint));
+        assertEquals(withNullHint, decodedNullHint);
+        assertNull(decodedNullHint.leaderHint());
+    }
+
+    @Test
+    void clientResponseDefaultsNullResultToEmptyString() {
+        ClientResponse response = new ClientResponse(ClientResponse.Status.OK, null, null);
+
+        assertEquals("", response.result());
+    }
+
+    @Test
+    void clientRequestRejectsCommandLongerThanMaximum() {
+        String tooLong = "x".repeat(ClientRequest.MAX_COMMAND_CHARS + 1);
+
+        assertThrows(IllegalArgumentException.class, () -> new ClientRequest(tooLong));
+    }
+
+    @Test
+    void maximumLengthMultibyteClientCommandRoundTrips() throws IOException {
+        ClientRequest request = new ClientRequest("€".repeat(ClientRequest.MAX_COMMAND_CHARS));
+
+        assertEquals(request, Codec.decode(Codec.encode(request)));
+    }
+
+    @Test
+    void oversizedClientCommandInWireFrameThrowsIOException() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(5);
+        out.writeUTF("x".repeat(ClientRequest.MAX_COMMAND_CHARS + 1));
+
+        assertThrows(IOException.class, () -> Codec.decode(bytes.toByteArray()));
+    }
+
+    @Test
+    void invalidClientResponseStatusThrows() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(6);
+        out.writeByte(99);
+        out.writeUTF("x");
+        out.writeBoolean(false);
+
+        assertThrows(IOException.class, () -> Codec.decode(bytes.toByteArray()));
     }
 
     @Test

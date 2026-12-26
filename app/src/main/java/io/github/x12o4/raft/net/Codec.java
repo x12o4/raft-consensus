@@ -5,6 +5,8 @@ import io.github.x12o4.raft.rpc.AppendEntriesRequest;
 import io.github.x12o4.raft.rpc.AppendEntriesResponse;
 import io.github.x12o4.raft.rpc.RequestVoteRequest;
 import io.github.x12o4.raft.rpc.RequestVoteResponse;
+import io.github.x12o4.raft.rpc.ClientRequest;
+import io.github.x12o4.raft.rpc.ClientResponse;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -20,7 +22,6 @@ public final class Codec {
     private static final byte REQUEST_VOTE_RESPONSE = 2;
     private static final byte APPEND_ENTRIES = 3;
     private static final byte APPEND_ENTRIES_RESPONSE = 4;
-
     private static final int MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
     private Codec() {
@@ -61,6 +62,19 @@ public final class Codec {
                     out.writeBoolean(m.success());
                     out.writeInt(m.matchIndex());
                 }
+                case ClientRequest m -> {
+                    out.writeByte(5);
+                    out.writeUTF(m.command());
+                }
+                case ClientResponse m -> {
+                    out.writeByte(6);
+                    out.writeByte(m.status().ordinal());   // OK=0, NOT_LEADER=1, ERROR=2
+                    out.writeUTF(m.result());              // never null 
+                    out.writeBoolean(m.leaderHint() != null);
+                    if (m.leaderHint() != null) {
+                        out.writeUTF(m.leaderHint());
+                }
+}
                 default -> throw new IllegalArgumentException("unknown message: " + message);
             }
         } catch (IOException e) {
@@ -108,6 +122,30 @@ public final class Codec {
                 boolean success = in.readBoolean();
                 int matchIndex = in.readInt();
                 yield new AppendEntriesResponse(term, success, matchIndex);
+            }
+            case 5 -> {
+                String command = in.readUTF();
+                try {
+                    yield new ClientRequest(command);
+                } catch (IllegalArgumentException e) {
+                    throw new IOException("invalid client request", e);
+                }
+            }   
+            case 6 -> {
+                int statusByte = in.readByte();
+                if(statusByte < 0 || statusByte >= ClientResponse.Status.values().length) {
+                    throw new IOException("bad status byte " + statusByte);
+                }
+
+                ClientResponse.Status status = ClientResponse.Status.values()[statusByte];
+                String result = in.readUTF();
+                String hint = null;
+               
+                boolean hasHint = in.readBoolean();
+                if (hasHint) {
+                    hint = in.readUTF();
+                }
+                yield new ClientResponse(status, result, hint);
             }
             default -> throw new IOException("unknown message type " + type);
         };
