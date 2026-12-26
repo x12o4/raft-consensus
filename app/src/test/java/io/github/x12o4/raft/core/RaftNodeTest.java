@@ -713,6 +713,7 @@ void threeNodesElectOneLeaderAndKeepIt() {
                     appendRequest(1, 3, 1, List.of(new LogEntry(1, "x")), 0));
 
             assertFalse(response.success());
+            assertEquals(1, response.matchIndex());
             assertEquals(1, node.lastLogIndex());
         }
 
@@ -726,6 +727,7 @@ void threeNodesElectOneLeaderAndKeepIt() {
                     appendRequest(2, 2, 2, List.of(new LogEntry(2, "x")), 0));
 
             assertFalse(response.success());
+            assertEquals(1, response.matchIndex());
             assertEquals(2, node.lastLogIndex());
             assertEquals(1, node.termAt(2));
         }
@@ -1362,12 +1364,13 @@ void threeNodesElectOneLeaderAndKeepIt() {
     @Test
     void failedAppendResponsesDecrementNextIndex() {
         RaftNode node = leaderWithThreeEntries();
-        AppendEntriesResponse failure = new AppendEntriesResponse(node.getCurrentTerm(), false, 0);
 
-        node.handleAppendEntriesResponse(failure, "def");
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), false, 2), "def");
         assertEquals(3, node.getNextIndex("def"));
 
-        node.handleAppendEntriesResponse(failure, "def");
+        node.handleAppendEntriesResponse(
+                new AppendEntriesResponse(node.getCurrentTerm(), false, 1), "def");
         assertEquals(2, node.getNextIndex("def"));
         assertEquals(4, node.getNextIndex("ghi"));
     }

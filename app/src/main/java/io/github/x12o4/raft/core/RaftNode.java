@@ -232,9 +232,12 @@ public class RaftNode {
         } 
         becomeFollower(request.term(), request.leaderId());
         newTargetandResetCounter();
-        if(request.prevLogIndex() > lastLogIndex() || termAt(request.prevLogIndex()) != request.prevLogTerm()) {
-            return new AppendEntriesResponse(currentTerm, false, 0);
-        } 
+        if (request.prevLogIndex() > lastLogIndex()) {
+            return new AppendEntriesResponse(currentTerm, false, lastLogIndex());
+        }
+        if (termAt(request.prevLogIndex()) != request.prevLogTerm()) {
+            return new AppendEntriesResponse(currentTerm, false, request.prevLogIndex() - 1);
+        }
         int index = request.prevLogIndex();
         for (LogEntry entry : request.entries()) {
             index++;
@@ -308,7 +311,10 @@ public class RaftNode {
             advanceCommitIndex();
         }
        else {
-            nextIndex.put(followerId, Math.max(1, nextIndex.get(followerId) - 1));
+             int currentNextIndex = nextIndex.get(followerId);
+             int hintedNextIndex = response.matchIndex() + 1;
+             nextIndex.put(followerId,
+                     Math.max(1, Math.min(currentNextIndex - 1, hintedNextIndex)));
        }
     }
 
@@ -332,6 +338,10 @@ public class RaftNode {
 
     public int getCommitIndex() {
         return commitIndex;
+    }
+
+    List<LogEntry> logEntries() {
+        return List.copyOf(log);
     }
 
     int getNextIndex(String peerId) { return nextIndex.get(peerId); }
