@@ -1189,19 +1189,25 @@ void threeNodesElectOneLeaderAndKeepIt() {
     }
 
     @Test
-    void proposedEntryGoesOutOnNextRound() {
+    void proposedEntryReplicatesImmediatelyAndResetsHeartbeatTimer() {
         FakeTransport transport = new FakeTransport();
         RaftNode node = new RaftNode("abc", Set.of("def", "ghi"), transport, () -> 5);
         node.becomeCandidate();
         node.becomeLeader();
-        node.propose("cmd");
 
-        tick(node, RaftNode.HEARTBEAT_INTERVAL);
+        tick(node, RaftNode.HEARTBEAT_INTERVAL / 2);
+        node.propose("cmd");
 
         assertEquals(4, transport.sentAppendEntries.size());
         for (FakeTransport.SentAppendEntries sent : transport.sentAppendEntries.subList(2, 4)) {
-            assertEquals(new AppendEntriesRequest(1, "abc", 0, 0, List.of(new LogEntry(1, "cmd")), 0), sent.request());
+            assertEquals(new AppendEntriesRequest(
+                    1, "abc", 0, 0, List.of(new LogEntry(1, "cmd")), 0), sent.request());
         }
+
+        tick(node, RaftNode.HEARTBEAT_INTERVAL - 1);
+        assertEquals(4, transport.sentAppendEntries.size());
+        tick(node, 1);
+        assertEquals(6, transport.sentAppendEntries.size());
     }
 
     @Test

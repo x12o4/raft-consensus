@@ -33,7 +33,7 @@ public class RaftNode {
     private int elapsedCount;
     public static final int MIN_ELECTION_TIMEOUT = 150; 
     public static final int MAX_ELECTION_TIMEOUT = 300; 
-    static final int HEARTBEAT_INTERVAL = 50;
+    static final int HEARTBEAT_INTERVAL = 20;
     private int ticksSinceLastHeartbeat;
     private List<LogEntry> log = new ArrayList<>();
     private int commitIndex = 0;
@@ -354,6 +354,8 @@ public class RaftNode {
         LogEntry entry = new LogEntry(currentTerm, command);
         log.add(entry);
         persist();
+        ticksSinceLastHeartbeat = 0;
+        sendHeartbeats();
         return lastLogIndex();
     }
 
