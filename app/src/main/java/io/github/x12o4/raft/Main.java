@@ -45,9 +45,8 @@ public final class Main {
     }
 
     private static void usage() {
-        System.err.println(
-                "usage: java -jar raft.jar server --id ID --listen PORT --peers ID=HOST:PORT,... --data DIR [--tick-ms MS]");
-        System.err.println("       java -jar raft.jar client --nodes ID=HOST:PORT,... COMMAND...");
+        System.err.println("usage: app server --id ID --listen PORT --peers ID=HOST:PORT,... --data DIR [--tick-ms MS]");
+        System.err.println("       app client --nodes ID=HOST:PORT,... COMMAND...");
     }
 
     private static Map<String, String> parseOptions(List<String> args) {

@@ -21,6 +21,7 @@ public final class PeerConnection implements AutoCloseable {
     private final BlockingQueue<Object> outbox = new ArrayBlockingQueue<>(100);
     private volatile boolean closed;
     private final Thread sender;
+    private static final int CONNECT_TIMEOUT_MILLIS = 1_000;
 
     public PeerConnection(String peerId, InetSocketAddress address, RaftHandler handler) {
         this.peerId = peerId;
@@ -40,7 +41,8 @@ public final class PeerConnection implements AutoCloseable {
         while (!closed) {
             try (Socket socket = new Socket()) {
                 outbox.clear();
-                socket.connect(address, 1000);
+                InetSocketAddress target = new InetSocketAddress(address.getHostString(), address.getPort());
+                socket.connect(target, CONNECT_TIMEOUT_MILLIS);
                 socket.setTcpNoDelay(true);
                 backoffMillis = 50;
                 DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));

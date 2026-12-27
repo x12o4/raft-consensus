@@ -1,0 +1,30 @@
+services:
+  node-0:
+    build: .
+    command: ["server", "--id", "node-0", "--listen", "7000",
+              "--peers", "node-1=node-1:7001,node-2=node-2:7002", "--data", "/data"]
+    volumes:
+      - node-0-data:/data
+
+  node-1:
+    build: .
+    command: ["server", "--id", "node-1", "--listen", "7001",
+              "--peers", "node-0=node-0:7000,node-2=node-2:7002", "--data", "/data"]
+    volumes:
+      - node-1-data:/data
+
+  node-2:
+    build: .
+    command: ["server", "--id", "node-2", "--listen", "7002",
+              "--peers", "node-0=node-0:7000,node-1=node-1:7001", "--data", "/data"]
+    volumes:
+      - node-2-data:/data
+
+  cli:
+    build: .
+    profiles: ["tools"]
+
+volumes:
+  node-0-data:
+  node-1-data:
+  node-2-data:
