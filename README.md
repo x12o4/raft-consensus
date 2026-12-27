@@ -25,7 +25,7 @@ It is a learning project, not a production system. See [Limitations](#limitation
 - [x] Replicated key-value store with a client
 - [x] Real network transport (replacing the in-memory one)
 - [x] Fault-injection simulation with invariant checking, and measurements
-- [ ] Docker / compose demo
+- [x] Docker / compose demo
 - [ ] Stretch: snapshots / log compaction, linearizable reads, membership changes
  
 ## Quick start
