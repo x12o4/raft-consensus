@@ -37,6 +37,56 @@ Requires Java 21. The Gradle wrapper is included.
 ./gradlew test
 ```
  
+## Docker demo
+
+Runs a three-node cluster in containers, with one named volume per node so each node's term, vote and log survive restarts. Requires Docker with Compose.
+
+The `Dockerfile` is a two-stage build: a JDK image runs `installDist`, and only the result is copied onto a JRE image. `compose.yaml` defines `node-0`, `node-1` and `node-2` on a shared network, where each finds the others by service name (`node-1:7001`), plus a `cli` service for the client, which only runs when asked.
+
+Start the cluster and watch the logs:
+
+```bash
+docker compose up --build
+```
+
+Each node logs a line when it wins an election. One or two elections in the first second is normal, because the three JVMs do not start at exactly the same moment.
+
+In a second terminal, run the client as a one-off container on the same network:
+
+```bash
+NODES=node-0=node-0:7000,node-1=node-1:7001,node-2=node-2:7002
+
+docker compose run --rm cli client --nodes $NODES set x 1     # OK
+docker compose run --rm cli client --nodes $NODES get x       # 1
+```
+
+### Kill the leader
+
+Find the current leader in the logs (the latest "became leader" line), then kill it, replacing `node-1` with its name:
+
+```bash
+docker compose kill node-1
+docker compose run --rm cli client --nodes $NODES get x      # still 1, after a short election
+docker compose start node-1                                   # the node rejoins with its saved state
+docker compose run --rm cli client --nodes $NODES set x 2
+```
+
+`kill` sends SIGKILL, so the node gets no chance to shut down cleanly, which makes it a fair crash test.
+
+### Data survives restarts
+
+```bash
+docker compose down                                           # removes containers, keeps volumes
+docker compose up
+docker compose run --rm cli client --nodes $NODES get x      # still 2
+
+docker compose down -v                                        # also deletes the volumes
+docker compose up
+docker compose run --rm cli client --nodes $NODES get x      # NOT_FOUND
+```
+
+A node that rejoins after a restart can briefly disturb the cluster, because it may time out before it has heard from the current leader and start an election with a higher term. The cluster recovers on its own. The standard fix is the Pre-Vote extension, which this implementation does not have.
+
 ### Run a three-node cluster
  
 Build the launcher script once, then start each node in its own terminal. The `--peers` list names the *other* nodes, not the node itself.
